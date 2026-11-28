@@ -260,6 +260,9 @@ STEP_RECONFIGURE: Final = "reconfigure"
 # The code of eufy's two-step verification, after any of the steps above signed in.
 STEP_VERIFY_CODE: Final = "verify_code"
 CONF_VERIFY_CODE: Final = "verify_code"
+# eufy's captcha, shown as a picture, in place of the code step when eufy asks for one.
+STEP_CAPTCHA: Final = "captcha"
+CONF_CAPTCHA_ANSWER: Final = "captcha_answer"
 
 # Config-flow form errors (config.error in strings.json). Each string is a remedy.
 ERROR_INVALID_EMAIL: Final = "invalid_email"
@@ -270,6 +273,8 @@ ERROR_SESSION_REPLACED: Final = "session_replaced"
 ERROR_CANNOT_CONNECT: Final = "cannot_connect"
 # eufy did not take the two-step code (wrong or expired); a new one may be on its way.
 ERROR_INVALID_VERIFY_CODE: Final = "invalid_verify_code"
+# eufy did not take the captcha answer; it sent a new captcha.
+ERROR_INVALID_CAPTCHA: Final = "invalid_captcha"
 # eufy refused the code answer outright and dropped the pending sign-in; a new sign-in
 # e-mails a new code.
 ERROR_VERIFICATION_REFUSED: Final = "verification_refused"

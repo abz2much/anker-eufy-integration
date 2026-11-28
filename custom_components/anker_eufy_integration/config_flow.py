@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Mapping
 from types import MappingProxyType
-from typing import Any
+from typing import Any, Final
 
 import probatio as vol
 from homeassistant.config_entries import (
@@ -51,6 +52,7 @@ from . import errors, history, runtime
 from .const import (
     CONF_ALARM_TIMEOUT,
     CONF_CAMERA_IMAGE,
+    CONF_CAPTCHA_ANSWER,
     CONF_CLOUD_PUSH,
     CONF_COUNTRY,
     CONF_DETECTION_HOLD,
@@ -76,6 +78,7 @@ from .const import (
     DEFAULT_REFRESH_KEYFRAME,
     DOMAIN,
     ERROR_CANNOT_CONNECT,
+    ERROR_INVALID_CAPTCHA,
     ERROR_INVALID_EMAIL,
     ERROR_INVALID_VERIFY_CODE,
     ERROR_SESSION_REPLACED,
@@ -94,6 +97,7 @@ from .const import (
     OPTIONS_SECTION_LIVE_VIEW,
     OPTIONS_SECTION_MORE_COUNTRIES,
     OPTIONS_STEP_INIT,
+    STEP_CAPTCHA,
     STEP_REAUTH_CONFIRM,
     STEP_REAUTH_TAKE_OVER,
     STEP_RECONFIGURE,
@@ -133,6 +137,22 @@ RECONFIGURE_SCHEMA = vol.Schema(
     }
 )
 
+CAPTCHA_SCHEMA = vol.Schema(
+    {
+        vol.Required(CONF_CAPTCHA_ANSWER): TextSelector(
+            TextSelectorConfig(type=TextSelectorType.TEXT)
+        )
+    }
+)
+# A captcha picture the form may show: a base64 data URI of an image, nothing else.
+_CAPTCHA_IMAGE: Final = re.compile(r"data:image/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+=*")
+# Each challenge's answer field and the error of a wrong or empty answer.
+_ANSWER_FIELDS: Final[Mapping[str, tuple[str, str]]] = MappingProxyType(
+    {
+        "verify_code": (CONF_VERIFY_CODE, ERROR_INVALID_VERIFY_CODE),
+        "captcha": (CONF_CAPTCHA_ANSWER, ERROR_INVALID_CAPTCHA),
+    }
+)
 VERIFY_CODE_SCHEMA = vol.Schema(
     {vol.Required(CONF_VERIFY_CODE): TextSelector(TextSelectorConfig(type=TextSelectorType.TEXT))}
 )
@@ -272,8 +292,20 @@ def _camera_image_placeholders() -> dict[str, str]:
 
 
 def _asks_for_code(err: LoginChallengeError) -> bool:
-    """Whether the challenge is eufy's two-step verification code (the flow's own step)."""
-    return err.kind == "verify_code"
+    """Whether the flow has a step for the challenge: eufy's two-step verification
+    code, or a captcha whose picture it can show (``_shows_captcha``)."""
+    return err.kind == "verify_code" or _shows_captcha(err)
+
+
+def _shows_captcha(err: LoginChallengeError) -> bool:
+    """A captcha with an id and a plain base64 data-URI picture: anything else (no
+    picture, or text that is not one) is never put in the form, and the old message
+    sends the user to the eufy app instead."""
+    return (
+        err.kind == "captcha"
+        and bool(err.captcha_id)
+        and _CAPTCHA_IMAGE.fullmatch(err.captcha_image) is not None
+    )
 
 
 def _session_placeholders() -> dict[str, str]:
@@ -375,14 +407,10 @@ class EufyHomeSecurityConfigFlow(ConfigFlow, domain=DOMAIN):
                     if challenge is not None:
                         self._new_account = email
                         self._new_country = country
-                        self._pending = runtime.PendingVerification(
-                            eufy,
-                            login_id=challenge.login_id,
-                            code_requested=challenge.code_requested,
-                            reauthenticate_with=None,
-                            take_over=False,
+                        self._pending = runtime.PendingVerification.for_challenge(
+                            eufy, challenge, reauthenticate_with=None, take_over=False
                         )
-                        return self._verify_code_form({})
+                        return self._challenge_form({})
                     if not form_errors:
                         return self._create_account_entry(email, country)
                     # No entry holds this account, so nothing else would ever forget
@@ -462,12 +490,8 @@ class EufyHomeSecurityConfigFlow(ConfigFlow, domain=DOMAIN):
                 if not _asks_for_code(err):
                     return errors.flow_error_key(err)
                 held = True
-                self._pending = runtime.PendingVerification(
-                    eufy,
-                    login_id=err.login_id,
-                    code_requested=err.code_requested,
-                    reauthenticate_with=password,
-                    take_over=take_over,
+                self._pending = runtime.PendingVerification.for_challenge(
+                    eufy, err, reauthenticate_with=password, take_over=take_over
                 )
                 return STEP_VERIFY_CODE
             except SessionReplacedError:
@@ -502,7 +526,7 @@ class EufyHomeSecurityConfigFlow(ConfigFlow, domain=DOMAIN):
             self._unloaded_entry = False
             return self.async_update_reload_and_abort(entry)
         if outcome == STEP_VERIFY_CODE:
-            return self._verify_code_form({})
+            return self._challenge_form({})
         if outcome == STEP_REAUTH_TAKE_OVER:
             self._held_password = password
             self._take_over_pending = True
@@ -657,17 +681,38 @@ class EufyHomeSecurityConfigFlow(ConfigFlow, domain=DOMAIN):
         source's own form with the error. Reached without a pending sign-in, it goes
         back to the source's first step.
         """
+        return await self._async_step_answer(user_input, "verify_code")
+
+    async def async_step_captcha(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Show eufy's captcha picture and sign in once with the typed answer.
+
+        Reached as the code step is, when eufy asks for a captcha instead; a wrong
+        answer shows eufy's new captcha with an error.
+        """
+        return await self._async_step_answer(user_input, "captcha")
+
+    async def _async_step_answer(
+        self, user_input: dict[str, Any] | None, kind: str
+    ) -> ConfigFlowResult:
+        """The code and captcha steps: answer the pending challenge of ``kind``.
+
+        Without a pending sign-in, back to the source's first step; an answer for a
+        challenge no longer pending shows the pending one's form.
+        """
         pending = self._pending
         if pending is None:
             return await self._async_source_start()
-        if user_input is None:
-            return self._verify_code_form({})
-        code = str(user_input.get(CONF_VERIFY_CODE, "")).strip()
-        if not code:
-            return self._verify_code_form({CONF_VERIFY_CODE: ERROR_INVALID_VERIFY_CODE})
+        if user_input is None or pending.kind != kind:
+            return self._challenge_form({})
+        field, error = _ANSWER_FIELDS[kind]
+        answer = str(user_input.get(field, "")).strip()
+        if not answer:
+            return self._challenge_form({field: error})
         if self.source == SOURCE_USER:
-            return await self._async_answer_new_account(pending, code)
-        return await self._async_answer_entry(pending, code)
+            return await self._async_answer_new_account(pending, answer)
+        return await self._async_answer_entry(pending, answer)
 
     async def _async_answer_new_account(
         self, pending: runtime.PendingVerification, code: str
@@ -739,10 +784,29 @@ class EufyHomeSecurityConfigFlow(ConfigFlow, domain=DOMAIN):
     def _code_refused(
         self, pending: runtime.PendingVerification, err: LoginChallengeError
     ) -> ConfigFlowResult:
-        """eufy did not take the code: keep the client and ask again with the new login id."""
-        pending.login_id = err.login_id
-        pending.code_requested = err.code_requested
-        return self._verify_code_form({"base": ERROR_INVALID_VERIFY_CODE})
+        """eufy answered with a challenge again: keep the client and ask for it.
+
+        The same kind means the answer was wrong (an error, and for a captcha eufy's
+        new picture); another kind (a code after a captcha) is just the next question.
+        """
+        wrong = err.kind == pending.kind
+        pending.follow(err)
+        return self._challenge_form({"base": _ANSWER_FIELDS[err.kind][1]} if wrong else {})
+
+    def _challenge_form(self, form_errors: dict[str, str]) -> ConfigFlowResult:
+        """The form for the pending challenge: the code form, or the captcha form."""
+        pending = self._pending
+        if pending is None or pending.kind != "captcha":
+            return self._verify_code_form(form_errors)
+        return self.async_show_form(
+            step_id=STEP_CAPTCHA,
+            data_schema=CAPTCHA_SCHEMA,
+            errors=form_errors,
+            # Checked by _shows_captcha: a plain base64 data URI, so no markup gets in.
+            description_placeholders={
+                "captcha_image": f'<img src="{pending.captcha_image}" alt="CAPTCHA">'
+            },
+        )
 
     def _verify_code_form(self, form_errors: dict[str, str]) -> ConfigFlowResult:
         """The code form; it names no account, so no e-mail address reaches it."""
