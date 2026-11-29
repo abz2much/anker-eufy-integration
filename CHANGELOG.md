@@ -5,6 +5,14 @@ All notable changes to this project. The project follows
 release may change entities, options or actions. From 0.1.0 on, release-please writes the
 entries from the conventional commits.
 
+## [0.8.13](https://github.com/abz2much/anker-eufy-integration/compare/v0.8.12...v0.8.13) (2026-11-29)
+
+
+### Features
+
+* show a HomeBase 2 detection's trigger frame and copy its clip once recorded ([6dbaaee](https://github.com/abz2much/anker-eufy-integration/commit/6dbaaee6eddb7134a82eb6ae5d3b052d9c5e79ea))
+* skip recordings protected by Local Advanced Encryption, with a repair and the card's reason ([7e62a05](https://github.com/abz2much/anker-eufy-integration/commit/7e62a05fac6e9790506537183b3432329424bcea))
+
 ## [0.8.12](https://github.com/abz2much/anker-eufy-integration/compare/v0.8.11...v0.8.12) (2026-11-29)
 
 
