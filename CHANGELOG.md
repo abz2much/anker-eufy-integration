@@ -5,6 +5,14 @@ All notable changes to this project. The project follows
 release may change entities, options or actions. From 0.1.0 on, release-please writes the
 entries from the conventional commits.
 
+## [0.8.11](https://github.com/abz2much/anker-eufy-integration/compare/v0.8.10...v0.8.11) (2026-11-29)
+
+
+### Bug Fixes
+
+* a viewer leaving never stalls the live view converter's clean-up ([230283f](https://github.com/abz2much/anker-eufy-integration/commit/230283fe9fbfb1073a15e2befea9b4f5952d3743))
+* the Main lens camera shows Streaming while its view is watched ([cf96ae9](https://github.com/abz2much/anker-eufy-integration/commit/cf96ae9781800522e54f932140cd4529403c5ecd))
+
 ## [0.8.10](https://github.com/abz2much/anker-eufy-integration/compare/v0.8.9...v0.8.10) (2026-11-29)
 
 
