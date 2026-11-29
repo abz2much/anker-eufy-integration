@@ -19,18 +19,22 @@ by side. Every change from that starting point is listed in
 [CHANGES-FROM-UPSTREAM.md](CHANGES-FROM-UPSTREAM.md).
 
 > [!WARNING]
-> This is a beta. Only the devices listed in [Supported devices](docs/devices.md) have been
-> tested, and a release may change entities or options. Keep the eufy app installed.
+> This is a beta. Only the devices listed as tested in [Supported devices](docs/devices.md)
+> have been tested, and a release may change entities or options. Keep the eufy app installed.
 > This project is not affiliated with or endorsed by Anker or eufy.
 
 ## What it does
 
 - Each HomeBase appears as an alarm panel that you can arm Home, Away or Night, with its
-  siren, storage and event history.
+  siren (for a length you choose, up to 180 seconds), storage and event history.
+- Entry and exit delay countdowns, and an Arming event that fires when a HomeBase's mode
+  changes.
 - Cameras show stills and live video, and report motion, people, pets and vehicles.
 - Each camera has a Last visitor sensor that shows the last person it recognised.
 - The E340 doorbell can sound its siren, play eufy's quick replies, play your own sound
-  files, and report packages that are delivered, taken or left too long.
+  files, set its night vision, and report packages that are delivered, taken or left too
+  long.
+- The SoloCam S340 can calibrate its pan and tilt and turn a full 360°.
 - A HomeBase can be restarted from Home Assistant.
 - Connected sensors for each HomeBase and each paired device, battery health on every
   camera that reports it, and firmware update entities that show the version eufy offers.
@@ -38,6 +42,9 @@ by side. Every change from that starting point is listed in
 - A Main lens camera for the E340 doorbell, without the package lens.
 - Motion, entry and smoke sensors, locks and keypads appear with the readings the
   library supports.
+- Dashboard cards for cameras and HomeBases. The camera card can sound and stop a siren
+  from its live view bar.
+- If eufy asks for a captcha at sign-in, the setup and re-authentication dialogs show it.
 
 The features added in this integration are described in [docs/features.md](docs/features.md).
 Model-by-model support is in [docs/devices.md](docs/devices.md).
@@ -76,7 +83,7 @@ list** on the **eufy account** device.
 
 | Page | What it covers |
 |---|---|
-| [Added features](docs/features.md) | restart, Night arm, last visitor, packages, doorbell siren, quick replies, playing sound files, Connected, battery health, firmware updates, H.264 live view, doorbell main lens |
+| [Added features](docs/features.md) | restart, Night arm, entry and exit delays, arming event, last visitor, packages, doorbell siren, HomeBase siren length, doorbell night vision, quick replies, playing sound files, calibrate and turn 360°, Connected, battery health, firmware updates, H.264 live view, doorbell main lens, sign-in captcha |
 | [Usage](docs/usage.md) | options, the alarm panel, camera images, event history, live video, settings |
 | [Camera card](docs/card.md) | the dashboard card for one or more cameras |
 | [HomeBase card](docs/homebase-card.md) | the dashboard card for a HomeBase |

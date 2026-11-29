@@ -63,7 +63,22 @@ A device's model in Home Assistant, and its **Model** sensor, is the product nam
 eufy app shows for that unit; where the app shows none, the library's name for it.
 Some models cover several products, told apart by the serial or the product code: a
 T814X is an eufyCam C36 or C37, 4K Edition or not; a T8170 a SoloCam S340, SoloCam
-S3n or eufyCam Solo S3, among others. The T8170 tested here is a SoloCam S340.
+S3n or eufyCam Solo S3, among others.
+
+### Tested on this integration's hardware
+
+| Model | Device | Tested on hardware |
+|---|---|---|
+| T8030 | HomeBase 3 (two) | restart, Night arm (Custom 1), siren on and off and a set length (40 s through this integration), alarm volume |
+| T8214 | Video Doorbell E340, on a HomeBase 3 | ring event, siren, quick replies, playing a sound file, package delivered, Main lens camera (still and live), last visitor |
+| T8160 | eufyCam 3, on a HomeBase 3 | siren on and off |
+| T8162 | eufyCam S3 Pro, on a HomeBase 3 | siren on and off |
+| T8170 | SoloCam S340, on a HomeBase 3 | Home Assistant's camera snapshot and record; its siren refuses to sound while the battery is low (eufy's code -117) |
+
+### Tested on the hardware of the integration this one is based on
+
+From [alaraun's integration](https://github.com/alaraun/homeassistant-eufy-home-security). The
+T8170 tested there is a standalone SoloCam S340.
 
 | Model | Device | Tested on hardware |
 |---|---|---|
