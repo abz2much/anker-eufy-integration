@@ -127,36 +127,46 @@ class StreamRegistry:
     view_registered: bool = False
     # The stream URL's secret: random per Home Assistant run, never stored or logged.
     secret: str = field(default_factory=lambda: secrets.token_urlsafe(32))
-    # Viewers that have received data, by camera serial: the camera entity's Streaming state.
+    # Viewers that have received data, by view (``view_key``): the camera entity's
+    # Streaming state.
     watching: dict[str, int] = field(default_factory=dict)
-    # Called with a serial when its camera gains its first viewer or loses its last.
+    # Called with a view key when the view gains its first viewer or loses its last.
     on_watch_change: Callable[[str], None] | None = None
 
-    def watched(self, device_sn: str) -> bool:
-        """Whether a viewer is receiving the camera's live stream."""
-        return self.watching.get(device_sn, 0) > 0
+    def watched(self, key: str) -> bool:
+        """Whether a viewer is receiving the view ``key``."""
+        return self.watching.get(key, 0) > 0
 
-    def watch(self, device_sn: str, delta: int) -> None:
-        """Count a viewer in (``+1``) or out (``-1``); report a change of ``watched``."""
-        before = self.watched(device_sn)
-        count = self.watching.get(device_sn, 0) + delta
+    def watch(self, key: str, delta: int) -> None:
+        """Count a viewer of ``key`` in (``+1``) or out (``-1``); report a change of ``watched``."""
+        before = self.watched(key)
+        count = self.watching.get(key, 0) + delta
         if count > 0:
-            self.watching[device_sn] = count
+            self.watching[key] = count
         else:
-            self.watching.pop(device_sn, None)
-        if self.watched(device_sn) != before and self.on_watch_change is not None:
-            self.on_watch_change(device_sn)
+            self.watching.pop(key, None)
+        if self.watched(key) != before and self.on_watch_change is not None:
+            self.on_watch_change(key)
 
 
-def streaming_signal(device_sn: str) -> str:
-    """The dispatcher signal sent when a camera's live stream gains or loses its viewers."""
-    return f"{DOMAIN}_streaming_{device_sn}"
+def view_key(device_sn: str, *, main_lens: bool = False) -> str:
+    """The key a view's viewers are counted under: the serial, or its main-lens view.
+
+    The E340's main-lens view shares the doorbell's stream but is its own camera entity,
+    so its viewers are counted apart and each entity is Streaming only for its own view.
+    """
+    return f"{device_sn}_{STREAM_LENS_MAIN}" if main_lens else device_sn
 
 
-def is_watched(hass: HomeAssistant, device_sn: str) -> bool:
-    """Whether a viewer is receiving ``device_sn``'s live stream on this instance."""
+def streaming_signal(key: str) -> str:
+    """The dispatcher signal sent when a view (``view_key``) gains or loses its viewers."""
+    return f"{DOMAIN}_streaming_{key}"
+
+
+def is_watched(hass: HomeAssistant, key: str) -> bool:
+    """Whether a viewer is receiving the view ``key`` (``view_key``) on this instance."""
     registry = hass.data.get(STREAMS)
-    return registry is not None and registry.watched(device_sn)
+    return registry is not None and registry.watched(key)
 
 
 def stream_registry(hass: HomeAssistant) -> StreamRegistry:
@@ -303,6 +313,10 @@ class EufyStreamView(HomeAssistantView):
                     )
                     return web.Response(status=HTTPStatus.SERVICE_UNAVAILABLE)
                 await response.prepare(request)
+                key = view_key(
+                    device_sn,
+                    main_lens=request.query.get(STREAM_LENS_PARAM) == STREAM_LENS_MAIN,
+                )
                 watched = False
                 try:
                     if first is not None:
@@ -314,7 +328,7 @@ class EufyStreamView(HomeAssistantView):
                                 if not watched:
                                     # Streaming from the first chunk the viewer received
                                     # until it leaves.
-                                    self._registry.watch(device_sn, 1)
+                                    self._registry.watch(key, 1)
                                     watched = True
                 except ConnectionResetError, ClientConnectionResetError:
                     # The viewer went away mid-write. Not an error, and not this module's to
@@ -322,7 +336,7 @@ class EufyStreamView(HomeAssistantView):
                     pass
                 finally:
                     if watched:
-                        self._registry.watch(device_sn, -1)
+                        self._registry.watch(key, -1)
         except asyncio.CancelledError:
             # Home Assistant cancels the request when the viewer disconnects.
             _LOGGER.debug(
@@ -383,8 +397,8 @@ def async_register_view(hass: HomeAssistant) -> None:
     registry.view_registered = True
 
     @callback
-    def _watch_changed(device_sn: str) -> None:
-        async_dispatcher_send(hass, streaming_signal(device_sn))
+    def _watch_changed(key: str) -> None:
+        async_dispatcher_send(hass, streaming_signal(key))
 
     registry.on_watch_change = _watch_changed
     hass.http.register_view(EufyStreamView(registry))
