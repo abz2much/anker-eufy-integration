@@ -1,24 +1,14 @@
 """Play an audio file at the E340 (T8214) doorbell: talkback.
 
-Proven on hardware (26 Nov 2026) through bropat's eufy-security-client, whose wire this
-follows (MIT): with the doorbell's live stream open, talkback starts with a 1700
-``{"commandType":1001}`` (CMD_START_SPEAK) on the doorbell's channel, each AAC-LC ADTS
-frame (16 kHz mono, 1024 samples = 64 ms) goes as an XZYH 1301 (CMD_AUDIO_FRAME) frame on
-P2P channel 1 at real time, and a 1700 ``{"commandType":1002}`` (CMD_END_SPEAK) ends it.
-
-The library sends no audio, so this reaches two of its private members, here only: the
-stream's owning session (``MediaStream._session``) and that session's P2P transport
-(``StationSession._transport``). Check :func:`async_talk` whenever the pinned
-``anker-eufy-security`` version changes.
+The file is transcoded to AAC-LC ADTS (16 kHz mono, at most 60 s) with Home
+Assistant's ffmpeg, then spoken through the doorbell by the library's
+``Station.async_talk`` (start talkback, the frames at real time, end talkback).
 """
 
 from __future__ import annotations
 
 import asyncio
-import contextlib
-import struct
-import time
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Callable
 from typing import Any, Final
 
 import probatio as vol
@@ -26,8 +16,7 @@ from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
 from anker_eufy_security import EufySecurityError
-from anker_eufy_security.devices.recipes import Recipe, RecipeCommand
-from anker_eufy_security.p2p.xzyh import encode_frame
+from anker_eufy_security.talkback import MAX_TALK_SECONDS, adts_frames
 
 from . import errors
 from .const import DOMAIN
@@ -50,101 +39,8 @@ SERVICE_PLAY_AUDIO: Final = "play_audio"
 ATTR_MEDIA_PATH: Final = "media_path"
 PLAY_AUDIO_SCHEMA: Final[dict[str | vol.Marker, Any]] = {vol.Required(ATTR_MEDIA_PATH): str}
 
-START_SPEAK: Final = 1001
-END_SPEAK: Final = 1002
-AUDIO_FRAME: Final = 1301
-MEDIA_CHANNEL: Final = 1
-FRAME_SECONDS: Final = 1024 / 16000
-FRAME_TIMESTAMP_STEP: Final = 64
-MAX_SECONDS: Final = 60
-MAX_FRAMES: Final = int(MAX_SECONDS / FRAME_SECONDS)
+MAX_SECONDS: Final = MAX_TALK_SECONDS
 TRANSCODE_TIMEOUT: Final = 30.0
-
-
-def adts_frames(data: bytes) -> list[bytes]:
-    """Split an ADTS AAC stream into frames; ValueError for anything else."""
-    frames: list[bytes] = []
-    index = 0
-    while index < len(data):
-        header = data[index : index + 7]
-        if len(header) < 7 or header[0] != 0xFF or (header[1] & 0xF0) != 0xF0:
-            raise ValueError(f"no ADTS frame at byte {index}")
-        length = ((header[3] & 0x03) << 11) | (header[4] << 3) | (header[5] >> 5)
-        if length < 7 or index + length > len(data):
-            raise ValueError(f"truncated ADTS frame at byte {index}")
-        frames.append(data[index : index + length])
-        index += length
-    return frames
-
-
-def audio_frame(adts: bytes, *, channel: int, seq: int, timestamp: int) -> bytes:
-    """One talkback audio frame: XZYH 1301, subheader ``02 00 <channel> 00 00 00``, then
-    the audio length (u32), two zero bytes, the sequence (u16) and the timestamp (u64)."""
-    payload = (
-        struct.pack("<I", len(adts))
-        + b"\x00\x00"
-        + struct.pack("<H", seq & 0xFFFF)
-        + struct.pack("<Q", timestamp)
-        + adts
-    )
-    return encode_frame(AUDIO_FRAME, payload, bytes([0x02, 0x00, channel, 0x00, 0x00, 0x00]))
-
-
-def _speak(sub_cmd: int) -> Recipe:
-    return Recipe(
-        identifier="start_speak" if sub_cmd == START_SPEAK else "end_speak",
-        cmd=RecipeCommand.DOORBELL_PAYLOAD,
-        sub_cmd=sub_cmd,
-    )
-
-
-async def _drain(stream: Any) -> None:
-    """Read the live stream so the library does not release it as unread."""
-    with contextlib.suppress(Exception):
-        async for _frame in stream:
-            pass
-
-
-async def async_talk(
-    station: Any,
-    device_sn: str,
-    channel: int,
-    frames: Sequence[bytes],
-    *,
-    clock: Callable[[], float] = time.monotonic,
-    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
-) -> None:
-    """Open the live stream, start talkback, send ``frames`` at real time (at most 60 s),
-    end talkback and close the stream; the end and the close always run."""
-    async with await station.async_open_live(device_sn) as stream:
-        session = stream._session
-        drain = asyncio.create_task(_drain(stream))
-        try:
-            await session.async_run_recipe(_speak(START_SPEAK), channel=channel)
-            try:
-                transport = session._transport
-                if transport is None:
-                    raise HomeAssistantError(
-                        translation_domain=DOMAIN, translation_key="play_audio_failed"
-                    )
-                start = clock()
-                for index, adts in enumerate(frames[:MAX_FRAMES]):
-                    transport.send_drw(
-                        MEDIA_CHANNEL,
-                        audio_frame(
-                            adts,
-                            channel=channel,
-                            seq=index,
-                            timestamp=index * FRAME_TIMESTAMP_STEP,
-                        ),
-                    )
-                    delay = start + (index + 1) * FRAME_SECONDS - clock()
-                    if delay > 0:
-                        await sleep(delay)
-            finally:
-                await session.async_run_recipe(_speak(END_SPEAK), channel=channel)
-        finally:
-            drain.cancel()
 
 
 async def async_transcode(hass: HomeAssistant, path: str) -> bytes:
@@ -210,7 +106,7 @@ async def async_handle_play_audio(entity: EufyDeviceEntity, call: ServiceCall) -
             translation_placeholders={"path": path},
         ) from err
     try:
-        await async_talk(coordinator.station, device_sn, channel, frames)
+        await coordinator.station.async_talk(device_sn, frames)
     except EufySecurityError as err:
         raise HomeAssistantError(
             translation_domain=DOMAIN,
