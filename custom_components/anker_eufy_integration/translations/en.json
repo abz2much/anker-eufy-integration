@@ -879,7 +879,12 @@
               "identified_person": "Known person",
               "stranger": "Stranger",
               "pet": "Pet",
-              "vehicle": "Vehicle"
+              "vehicle": "Vehicle",
+              "family_member": "Family member",
+              "loitering": "Someone loitering",
+              "radar_motion": "Radar motion",
+              "away_from_home": "Away from home",
+              "radar": "Radar detection"
             }
           }
         }

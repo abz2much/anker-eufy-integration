@@ -133,7 +133,9 @@ the sensor does not report a motion-cleared event.
 Each camera has a Motion, Person, Pet and Vehicle sensor and a **Detection** event
 entity. A detection turns on only the sensor of its own kind (a person detection
 leaves Motion off) for the **Detection hold** seconds; the event entity fires for every
-kind, so an automation for "anything detected" triggers on it.
+kind, so an automation for "anything detected" triggers on it. A doorbell's family
+member, loitering, radar and away-from-home events fire the event entity only; they are
+named from the eufy app and not yet seen on real hardware.
 
 For a camera whose mode sends no detections (below), the **Recorded events** counter
 still rises with each recording: see [Automation triggers](#automation-triggers).
@@ -271,7 +273,8 @@ media → anker_eufy_integration**, and so are event videos and recorded clips:
 - `<camera>`: the camera's name in Home Assistant, made file-safe. Two cameras whose
   names come out the same each get `_` and the last 4 characters of their serial
   (`Front_1234`); a camera card for one of them needs that folder as `history_folder`.
-- `<kind>`: `motion`, `person`, `identified_person`, `stranger`, `pet`, `vehicle`,
+- `<kind>`: `motion`, `person`, `identified_person`, `stranger`, `pet`, `vehicle`, a
+  doorbell's `family_member`, `loitering`, `radar_motion`, `away_from_home` or `radar`,
   `event`, `live` or `preset_<n>`.
 - A detection keeps one image, its best: the HD image replaces the thumbnail. A camera
   without a HomeBase also keeps its event thumbnail beside the live picture, as

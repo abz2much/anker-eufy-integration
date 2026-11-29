@@ -71,7 +71,19 @@ from custom_components.anker_eufy_integration.const import (
 
 # The fake's trigger_time, 1_700_000_000_000 ms, as the detection's own time.
 _FAKE_TRIGGERED_AT: Final = "2023-11-14T22:13:20.000+00:00"
-_EVENT_TYPES: Final = ["motion", "person", "identified_person", "stranger", "pet", "vehicle"]
+_EVENT_TYPES: Final = [
+    "motion",
+    "person",
+    "identified_person",
+    "stranger",
+    "pet",
+    "vehicle",
+    "family_member",
+    "loitering",
+    "radar_motion",
+    "away_from_home",
+    "radar",
+]
 # Every attribute a detection event state may carry.
 _ALLOWED_ATTRIBUTES: Final = frozenset(
     {"event_type", "event_types", "friendly_name", "triggered_at", "person_name"}
@@ -1505,3 +1517,35 @@ async def test_dedupe_a_cloud_detection_then_its_p2p_copy_alerts_once(
     assert fallback == []
 
     await _unload(hass, entry)
+
+
+@pytest.mark.parametrize(
+    ("detection", "event_type"),
+    [
+        (DetectionType.FAMILY, "family_member"),
+        (DetectionType.LOITERING, "loitering"),
+        (DetectionType.RADAR_MOTION, "radar_motion"),
+        (DetectionType.AWAY_FROM_HOME, "away_from_home"),
+        (DetectionType.RADAR, "radar"),
+    ],
+)
+async def test_a_doorbells_further_detections_fire_the_detection_event(
+    hass: HomeAssistant,
+    fake_station: FakeStation,
+    built_clients: list[EufySecurity],
+    seed_warm_cache: Callable[..., None],
+    detection: DetectionType,
+    event_type: str,
+) -> None:
+    """The eufy app's doorbell events past 3112 fire the camera's detection event."""
+    entry = await set_up_warm(hass, seed_warm_cache)
+    entity_id = _detection_entity_id(hass)
+
+    fake_station.push_camera_event(detection)
+    await wait_until(
+        lambda: (state := hass.states.get(entity_id)) is not None and state.state != STATE_UNKNOWN
+    )
+    state = hass.states.get(entity_id)
+    assert state is not None
+    assert state.attributes["event_type"] == event_type
+    await hass.config_entries.async_unload(entry.entry_id)

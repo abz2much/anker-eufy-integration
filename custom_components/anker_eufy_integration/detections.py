@@ -90,6 +90,12 @@ DETECTION_EVENT_TYPES: Final[Mapping[DetectionType, str]] = MappingProxyType(
         DetectionType.DOG_LICK: "pet",
         DetectionType.DOG_POOP: "pet",
         DetectionType.VEHICLE: "vehicle",
+        # A doorbell's further events, declared from the eufy app (not seen live).
+        DetectionType.FAMILY: "family_member",
+        DetectionType.LOITERING: "loitering",
+        DetectionType.RADAR_MOTION: "radar_motion",
+        DetectionType.AWAY_FROM_HOME: "away_from_home",
+        DetectionType.RADAR: "radar",
     }
 )
 
