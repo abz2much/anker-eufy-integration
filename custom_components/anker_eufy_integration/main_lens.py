@@ -8,6 +8,8 @@ lens (1600x1100) over the package lens. Its **Main lens** camera shows the top h
 - **Live view**: the doorbell's own stream URL with ``lens=main``; the stream view
   always converts it (``live_convert``, ``main_lens=True``), cropping to H.264 while
   the view is open and following the Live view format option for its rate and size.
+  Streaming while a main-lens viewer watches; its viewers are counted apart from the
+  doorbell camera's.
 
 A picture of any other shape is never shown under the main lens's name: the still is
 then None, and the live crop fails and ends the view. After Eufy Mega Security's
@@ -109,6 +111,8 @@ class EufyMainLensCamera(EufyPushAvailability, EufyDeviceEntity, Camera):
         super().__init__(coordinator, device_sn, MAIN_LENS_KEY)
         Camera.__init__(self)
         self._serial = device_sn
+        # Its viewers are counted apart from the doorbell's own view (streaming.view_key).
+        self._view = streaming.view_key(device_sn, main_lens=True)
         self._manager = manager
         # The doorbell image last cropped, and its crop: one crop per image.
         self._source: bytes | None = None
@@ -139,7 +143,8 @@ class EufyMainLensCamera(EufyPushAvailability, EufyDeviceEntity, Camera):
 
     @override
     async def async_added_to_hass(self) -> None:
-        """Follow the doorbell's image changes, so a card fetches the new crop."""
+        """Follow the doorbell's image changes (a card fetches the new crop) and this
+        camera's own live viewers (its Streaming state)."""
         await super().async_added_to_hass()
         self.async_on_remove(
             async_dispatcher_connect(
@@ -148,6 +153,18 @@ class EufyMainLensCamera(EufyPushAvailability, EufyDeviceEntity, Camera):
                 self._async_on_image,
             )
         )
+        self._attr_is_streaming = streaming.is_watched(self.hass, self._view)
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass, streaming.streaming_signal(self._view), self._async_on_streaming
+            )
+        )
+
+    @callback
+    def _async_on_streaming(self) -> None:
+        """A main-lens viewer started or the last one left: Streaming while one watches."""
+        self._attr_is_streaming = streaming.is_watched(self.hass, self._view)
+        self.async_write_ha_state()
 
     @callback
     def _async_on_image(self, *_args: object) -> None:

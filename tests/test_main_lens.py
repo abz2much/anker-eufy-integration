@@ -22,9 +22,9 @@ import av
 import pytest
 from anker_eufy_security import EufySecurity, entity_unique_id
 from anker_eufy_security.testing import SYNTHETIC, FakeCloud, FakeStation, camera_device
-from conftest import set_up_warm
+from conftest import set_up_warm, wait_until
 from homeassistant.components.camera import DOMAIN as CAMERA_DOMAIN
-from homeassistant.components.camera import async_get_image, async_get_stream_source
+from homeassistant.components.camera import CameraState, async_get_image, async_get_stream_source
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from PIL import Image
@@ -32,6 +32,7 @@ from pytest_homeassistant.typing import ClientSessionGenerator
 
 from custom_components.anker_eufy_integration import live_convert, main_lens
 from custom_components.anker_eufy_integration.const import (
+    CAMERA_KEY,
     MAIN_LENS_KEY,
     STREAM_LENS_PARAM,
     LiveViewFormat,
@@ -210,6 +211,52 @@ async def test_the_main_lens_view_is_always_converted_with_its_crop(
     assert asked == [(LiveViewFormat.NATIVE, True)]
 
     response.close()
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+def _state(hass: HomeAssistant, entity_id: str) -> str:
+    state = hass.states.get(entity_id)
+    assert state is not None
+    return state.state
+
+
+async def test_each_camera_is_streaming_only_while_its_own_view_is_watched(
+    hass: HomeAssistant,
+    fake_station: FakeStation,
+    fake_cloud: FakeCloud,
+    built_clients: list[EufySecurity],
+    seed_warm_cache: Callable[..., None],
+    hass_client_no_auth: ClientSessionGenerator,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A Main lens viewer makes the Main lens camera Streaming, not the doorbell's own
+    camera; a viewer of the doorbell's own view makes only that camera Streaming."""
+    monkeypatch.setattr(live_convert, "ffmpeg_command", lambda _hass, _fmt, **_kw: _COPY)
+    _add_doorbell(fake_station, fake_cloud)
+    entry = await set_up_warm(hass, seed_warm_cache)
+    lens_id = _camera_id(hass, _DOORBELL_SN, MAIN_LENS_KEY)
+    door_id = _camera_id(hass, _DOORBELL_SN, CAMERA_KEY)
+    assert lens_id is not None
+    assert door_id is not None
+    client = await hass_client_no_auth()
+
+    lens = await client.get(await _stream_path(hass, lens_id))
+    async with asyncio.timeout(10):
+        assert (await lens.content.readexactly(188))[0] == 0x47
+    await wait_until(lambda: _state(hass, lens_id) == CameraState.STREAMING, timeout=20)
+    assert _state(hass, door_id) == CameraState.IDLE
+
+    door = await client.get(await _stream_path(hass, door_id))
+    async with asyncio.timeout(10):
+        assert (await door.content.readexactly(188))[0] == 0x47
+    await wait_until(lambda: _state(hass, door_id) == CameraState.STREAMING, timeout=20)
+
+    lens.close()
+    await wait_until(lambda: _state(hass, lens_id) == CameraState.IDLE, timeout=20)
+    assert _state(hass, door_id) == CameraState.STREAMING
+
+    door.close()
+    await wait_until(lambda: _state(hass, door_id) == CameraState.IDLE, timeout=20)
     await hass.config_entries.async_unload(entry.entry_id)
 
 
