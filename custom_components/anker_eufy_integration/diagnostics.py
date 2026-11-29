@@ -268,7 +268,7 @@ async def async_get_config_entry_diagnostics(
     # Asked after every station block, so the session figures above precede its requests.
     account_report = await _account_report(data)
     firmware_checks = await _firmware_checks(data)
-    return async_redact_data(
+    redacted = async_redact_data(
         {
             "cache": cache,
             "stations": stations,
@@ -304,3 +304,9 @@ async def async_get_config_entry_diagnostics(
         },
         TO_REDACT,
     )
+    # Added after the redaction: product data whose ``name`` keys are setting names. Each
+    # model's description as the cloud sent it, so its current settings can be added.
+    redacted["thing_descriptions"] = {
+        code: dict(td) for code, td in sorted(eufy.thing_descriptions().items())
+    }
+    return redacted

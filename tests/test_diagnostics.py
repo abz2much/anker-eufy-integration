@@ -73,6 +73,7 @@ _TOP_LEVEL_KEYS = frozenset(
         "options",
         "account_report",
         "firmware_checks",
+        "thing_descriptions",
     }
 )
 # A HomeBase 2 and its camera that only the security realm lists: synthetic serials.
@@ -758,4 +759,30 @@ async def test_station_labels_name_the_same_station_as_the_cache_labels(
         assert cached[key]["cipher_cached"] is is_synthetic, key
     assert stations[f"{label}#3"]["model"] is None
 
+    await _unload(hass, entry)
+
+
+async def test_the_download_carries_each_models_cloud_description_unredacted(
+    hass: HomeAssistant,
+    hass_client: ClientSessionGenerator,
+    fake_station: FakeStation,
+    fake_cloud: FakeCloud,
+    built_clients: list[EufySecurity],
+    seed_warm_cache: Callable[..., None],
+) -> None:
+    """The thing description the start-up scan fetched for each model, by product code,
+    as the cloud sent it: its ``name`` keys are setting names, not personal data, so
+    they are not redacted."""
+    td = {
+        "profile": {"product_code": "T8160"},
+        "properties": [{"identifier": "sensor_door_bypass_status", "name": "Bypass"}],
+        "large_version": 7,
+        "version": "1.0",
+    }
+    fake_cloud.things["T8160"] = td
+    entry = await set_up_warm(hass, seed_warm_cache)
+
+    data = await get_diagnostics_for_config_entry(hass, hass_client, entry)
+
+    assert data["thing_descriptions"]["T8160"] == td
     await _unload(hass, entry)
