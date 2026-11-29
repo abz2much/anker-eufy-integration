@@ -1,0 +1,85 @@
+[project]
+# Not "anker-eufy-security": that normalises to the library's name, and uv then refuses
+# the editable library source ("conflicting URLs").
+name = "anker-eufy-integration"
+# The release version lives in custom_components/anker_eufy_integration/manifest.json.
+version = "0.0.0"
+description = "Anker eufy Home Security custom integration for Home Assistant"
+requires-python = ">=3.14.2"
+
+[tool.uv]
+# A Home Assistant custom integration, never built or installed: uv manages the dev venv only.
+package = false
+# Home Assistant 2026.11.0 pins protobuf==7.36.0 (package_constraints.txt); the library
+# asks only protobuf>=5. Raise in lockstep with the HA pin; tests/test_library_boundary.py
+# checks it, since a plain `uv lock` keeps a locked version after the constraint is gone.
+constraint-dependencies = ["protobuf==7.36.0"]
+
+[dependency-groups]
+# pytest-homeassistant is Home Assistant's own test package, versioned and pinned like
+# Home Assistant itself: keep it at hacs.json's floor, the release production runs.
+# pytest, pytest-asyncio and pytest-xdist come with it; a second floor here would fight
+# its pins.
+dev = [
+    "pytest-homeassistant==2026.11.0",
+    # The `timeout` option below; pytest-homeassistant does not bring it.
+    "pytest-timeout",
+    # The test harness installs no component requirements: HA's camera component imports
+    # turbojpeg and `stream` imports PyAV. Same pins as HA 2026.11.0's manifests; test-only,
+    # Home Assistant brings both itself.
+    "PyTurboJPEG==1.8.3",
+    "av==19.0.0",
+    # The library, at the manifest's pin. Editable from the sibling checkout via
+    # [tool.uv.sources]; CI installs the PyPI release instead (.github/workflows/ci.yml).
+    "anker-eufy-security==0.1.5",
+    "ruff",
+    "mypy",
+]
+
+[tool.uv.sources]
+# Relative path, editable: the venv imports the sibling checkout's src/.
+anker-eufy-security = { path = "../anker-eufy-security", editable = true }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+norecursedirs = [".git", "dist", "build", ".venv"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+# Puts the repo root on sys.path, so `custom_components.anker_eufy_integration` imports.
+pythonpath = ["."]
+# Parallel by default: worksteal evens out the few tests that wait out a hardware
+# timeout. tests/conftest.py drops the workers for a run of a few tests. A test
+# running past `timeout` seconds fails instead of hanging the run.
+# respx's own pytest plugin is off: Home Assistant installs its httpx alias first.
+addopts = "-n auto --dist worksteal -p no:respx"
+timeout = 60
+
+[tool.ruff]
+target-version = "py314"
+line-length = 100
+
+# No per-file ignores: a stale ignore silently applies to whatever lands at its path later.
+
+[tool.mypy]
+python_version = "3.14"
+ignore_missing_imports = true
+follow_imports = "silent"
+explicit_package_bases = true
+warn_unused_ignores = true
+warn_unreachable = true
+
+# Strict mode for the integration package. `strict` cannot be set per module, so its
+# flags are listed; tests/test_toolchain.py checks them.
+[[tool.mypy.overrides]]
+module = ["custom_components.anker_eufy_integration", "custom_components.anker_eufy_integration.*"]
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+disallow_any_generics = true
+check_untyped_defs = true
+warn_return_any = true
+strict_equality = true
+disallow_untyped_calls = true
+disallow_untyped_decorators = true
+disallow_subclassing_any = true
+no_implicit_reexport = true
+warn_unused_ignores = true

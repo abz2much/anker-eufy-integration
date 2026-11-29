@@ -1,0 +1,30 @@
+{
+  "domain": "anker_eufy_integration",
+  "name": "Anker eufy Integration",
+  "after_dependencies": [
+    "ffmpeg"
+  ],
+  "codeowners": [
+    "@abz2much"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "http",
+    "lovelace",
+    "media_source",
+    "network",
+    "stream"
+  ],
+  "documentation": "https://github.com/abz2much/anker-eufy-integration",
+  "integration_type": "hub",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/abz2much/anker-eufy-integration/issues",
+  "loggers": [
+    "anker_eufy_security",
+    "firebase_messaging"
+  ],
+  "requirements": [
+    "anker-eufy-security==0.1.5"
+  ],
+  "version": "0.8.10"
+}

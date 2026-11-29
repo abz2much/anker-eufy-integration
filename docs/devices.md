@@ -1,0 +1,214 @@
+# Supported devices
+
+Device support comes from the
+[`anker-eufy-security`](https://pypi.org/project/anker-eufy-security/) library
+([source](https://github.com/abz2much/anker-eufy-security)). The
+integration adds no per-model code: a model the library knows gets the entities its
+capabilities and settings allow.
+
+## Settings
+
+Each device's settings come from the library's settings file for its product code,
+generated from eufy's own model data. What the file says decides the entity:
+
+| The library can | Entity |
+|---|---|
+| write an on/off, a choice, a range or a string | switch, select, number (slider or box) or text, as the library's control says |
+| write several choices at once (detection types) | one switch per choice |
+| switch a camera's lamp | a light, with brightness where the library can write it; the brightness setting stays, disabled by default ([usage.md](usage.md#device-settings)) |
+| only read a status the eufy app shows on the device card (an entry sensor's door) | sensor or binary sensor, enabled |
+| only read a status the eufy app shows on a settings page | diagnostic sensor or binary sensor, enabled |
+| only read a status made of on/off parts with a meaning each (a smoke sensor's smoke, fault and test flags) | one binary sensor per meaning, enabled |
+| only read a setting the app offers as a control | diagnostic sensor or binary sensor, disabled by default |
+| only read a value the app does not show, one another entity already gives (battery, firmware update in progress), a status made of several fields, or a code the device card shows only as an icon (connection type, Wi-Fi level) | none |
+| neither | none |
+
+Some settings come in several versions; which one the eufy app uses depends on the
+device (its firmware, a value it reports, the station it is paired to). The
+detection types are one: with or without Human Recognition, for example. Only the
+version the eufy app uses for the device is enabled; while the library cannot tell, the
+first one. It is checked at every start: when a firmware update or a camera setting
+changes it, the controls move over at the next start and Home Assistant reloads the
+integration once. A version you enabled or disabled yourself stays as you set it from
+then on. With "Enable newly added entities" turned off, only versions the integration
+turned off itself are turned on again.
+
+Each entity of such a setting has an `in_use` attribute: `true` on the version the
+eufy app uses for the device, `false` on the others. It is missing while the library
+cannot tell. The versions share one name, and Home Assistant numbers their entity ids
+by creation order (`_2`, `_3`), not by version: the attribute tells them apart.
+While unused versions are enabled (from an older release, or before the integration
+recorded who set them), the repair *Some eufy settings show extra copies* lists their
+devices. Submitting it disables the unused versions and enables the version in use where
+it is disabled, then the integration reloads if it enabled one; entities you changed
+yourself stay as they are. A setting whose version in use stays disabled (you or Home
+Assistant disabled it) is left as it is, so the device keeps a working version of each
+setting. With "Enable newly added entities" turned off, it enables the version in use
+only for a setting of which it disables another version. If the counts change while the
+repair is open, submitting shows the new counts first; when nothing is left to change,
+the repair closes and goes. Ignore it to keep them.
+
+A model without a settings file in the library gets no setting entities. A newer
+library release adds models and controls; update the integration to get them.
+A device paired to a HomeBase gets no time zone, clock format, switching
+notification or NAS storage settings: the eufy app offers those only for a device
+without a HomeBase. Their entities from an older release are removed at the next start.
+A paired camera's or sensor's per-mode actions and delays are edited on the
+[HomeBase card](homebase-card.md), not through entities.
+Details: [usage.md](usage.md#device-settings).
+
+## Tested models
+
+A device's model in Home Assistant, and its **Model** sensor, is the product name the
+eufy app shows for that unit; where the app shows none, the library's name for it.
+Some models cover several products, told apart by the serial or the product code: a
+T814X is an eufyCam C36 or C37, 4K Edition or not; a T8170 a SoloCam S340, SoloCam
+S3n or eufyCam Solo S3, among others. The T8170 tested here is a SoloCam S340.
+
+| Model | Device | Tested on hardware |
+|---|---|---|
+| T8030 | HomeBase 3 | guard mode, status, storage, detections, event history, stills, settings (clock format), entry and leaving delays of Home, Away and Custom 1 |
+| T8160 | eufyCam 3, on a HomeBase | detections, stills, live video and audio, settings (detection sensitivity, trigger interval, clip length, speaker volume, streaming quality, night vision, working mode), the **Light** light on and off and its brightness (Low, Medium, High; verified by the library behind a HomeBase 3) |
+| T8170 | SoloCam S340, standalone | guard mode, status, live video, presets, pan/tilt, zoom, settings (detection sensitivity, motion detection, status LED, night vision, record audio, AI tracking, streaming quality, privacy zones, lighting), the **Light** light on and off |
+| T8910 | Motion Sensor, on a HomeBase | battery, signal and Motion binary sensor / motion-only Detection event (HomeBase 2, cloud push verified) |
+
+## Models from eufy app code
+
+The library knows these models from the eufy app, not from hardware. Their entities
+are offered, but none is tested:
+
+| Model | Device | Offered |
+|---|---|---|
+| T8161 | eufyCam 3C, on a HomeBase | as the T8160: detections, stills, live video, settings |
+| T8410 | Indoor Cam Pan&Tilt 2K, standalone | live video, pan/tilt one step; no presets, no zoom |
+| T90M0 | eufy Motion Sensor E20 | as the T8910: Motion and a motion-only Detection event |
+| T8900 | Entry Sensor, on a HomeBase | door (binary sensor, on = open; follows each open and close), low battery |
+| T90E0 | eufy Entry Sensor E20, on a HomeBase | door (binary sensor, on = open; follows each open and close), tamper |
+| T84A1 | Wall Light Cam S100, standalone | **Light** light turns the lamp on and off and sets its brightness (the **Lighting** switch is a separate setting); **Microphone** switch, write-only (assumed state), also behind a HomeBase, where its lamp is no light but a read-only diagnostic binary sensor, off by default |
+| T90S0 | eufy Smoke Sensor E10, on a HomeBase | **Smoke** (on in an alarm), **Problem**, **End of life**, **Low battery**, **Alarm muted** and **Testing** binary sensors, from its status; the eufy app's card shows all but **Testing**, the library's reading of the test flags. The HomeBase reports a change at once |
+| T8931 | Smoke Alarm Listener, on a HomeBase | as the T90S0 |
+
+Report what works and what does not ([below](#reporting-a-new-device)).
+
+## Other models
+
+Every other model the eufy app names is added too, by its kind in the library's
+model list (declared from eufy's own model data):
+
+| Kind | Entities |
+|---|---|
+| Camera, doorbell, video smart lock (T8530, T8531, T8532, T853A, T85M0, T85M1, T85M2, T85V0: the eufy app shows them as cameras) | camera with stills, detection sensors and event, a **Refresh event image** button, and a **Capture live image** button where it has live video; a doorbell and a video smart lock also a ring event (a video smart lock's press is declared from the eufy app, not tested). Live video where the library sends the live open the eufy app uses for that model on its station; pan/tilt, presets and zoom as [below](#pan-tilt-presets-and-zoom) (declared from the eufy app, not tested); a **Siren** where the eufy app offers the model an alarm ([usage.md](usage.md#sirens)); a light for its lamp where the library can switch it ([usage.md](usage.md#device-settings)); a video smart lock with a lock state (T8530, T8531, T8532, T85M0, T85M1, T85V0) also a **Lock** showing that state ([usage.md](usage.md#locks)); a garage-door camera (T8452, T8453) a **Garage door** cover per door ([usage.md](usage.md#garage-doors)) |
+| Smart lock | a **Lock** showing its state, where the library reads it (the eufy smart locks of the library's support matrix; declared from the eufy app, not tested); no lock or unlock yet ([usage.md](usage.md#locks)) |
+| HomeBase, keypad, sensor, other | none of a camera; a HomeBase gets its **Siren** where the library sounds its model |
+
+No live video yet: cameras behind a HomeBase 4, NVR or other recorder station, cameras the
+eufy app streams only over WebRTC (decided per camera, station and firmware as the
+app does; e.g. some standalone T8170 from firmware 3.4.0.0, and a C30 behind a HomeBase 3 on the firmware the
+app streams it over WebRTC), and a camera the library opens
+only as a standalone camera (such as the T8410) when it is paired to a HomeBase. Such a camera gets
+no **Capture live image** button, and the card shows `No live view for this model`. The
+diagnostics download names each camera's grade and its reason under `live_support`.
+A camera with several lenses opens its live view as the eufy app does: with its lenses
+stacked in one picture where the app does so, 8:9 (taller than wide). The card's default
+`picture: auto` shows that picture whole; `picture: landscape` crops it to 16:9. Verified with
+a T8170 set to the Dual view mode; a camera that stacks its lenses by default (such as the
+eufyCam S4) is not tested.
+
+### Pan, tilt, presets and zoom
+
+A camera gets the [pan/tilt entities](usage.md#pantilt-cameras) the library sends for
+its model on its station, as the model's eufy app handler does. Declared from the eufy
+app, not tested, except the T8170 [above](#tested-models):
+
+| Offered | Models |
+|---|---|
+| pan/tilt, presets, zoom | T8416, T8425, T8E00; T8172 behind a HomeBase only |
+| pan/tilt, presets | T8115, T8171, T8173, T817L, T8417, T8419, T8426, T86P2, T8W11, T8W11C |
+| pan/tilt only | T8401, T8410, T8411, T8414 |
+| presets only | T8423 |
+
+A camera the eufy app sends every command to over WebRTC (such as some standalone T8170
+from firmware 3.4.0.0) gets none of these; their entities from an earlier setup are
+removed when the integration starts or reloads (a firmware update takes effect after a
+reload). A camera with presets but no live video (such as a T8172 behind a HomeBase mini)
+gets the preset entities without **Capture preset n** buttons, and its **Preset n image**
+entities stay empty: a preset picture is taken from live video.
+
+A T8173 cannot save a view as a preset, and a T8419, T8423 or T8W11 cannot change its
+default preset (their eufy app handlers have no such action). The station matters
+too: behind a HomeBase 4 only the T8115 gets these entities, behind an NVR none.
+
+Every device also gets:
+
+- status entities (battery, signal, firmware) where the device reports them;
+- its settings, as [above](#settings).
+
+Nothing about such a model is tested: an entity may show nothing, or a value with an
+unexpected meaning.
+
+**Which data a model uses**: diagnostics, `models`, one row per product code of the
+account:
+
+| Field | Meaning |
+|---|---|
+| `state` | `bundled`: the library ships a settings file. `cloud-listed`: no file; eufy lists the settings, no entities. `unknown`: no file, no listing |
+| `newer_vendor_data` | `true`: eufy has newer model data than the library's file, which stays in use |
+
+## Adding a device
+
+1. Add the device to the HomeBase or account in the eufy app.
+2. If Home Assistant uses a shared account, share the new device to it as well.
+3. In Home Assistant, press **Refresh device list** on the **eufy account** device.
+   An invitation the shared account has not accepted then shows as the repair **eufy
+   invitation not accepted**; accept it there.
+   A device under a sign-in country that listed none before needs the option **Look
+   for devices under every sign-in country on each refresh** first; see
+   [network.md](network.md#eufy-regions).
+4. For a pan/tilt camera, press **Refresh presets** once.
+
+## Removing a device
+
+- Every device of the account that eufy's device list no longer names is removed from
+  Home Assistant with its entities, at each start or reload of the integration and at
+  **Refresh device list**. A removed extra sign-in country takes its devices this way,
+  also when eufy refuses the new list at that reload.
+- A paired device goes at the press; a HomeBase or standalone camera that left the
+  list goes at the reload the press starts.
+- A device eufy still lists is kept, also one Home Assistant builds nothing for (a
+  camera whose HomeBase is not on the list). A list with no device at all removes
+  nothing.
+- A device the list no longer names can also be deleted on its device page; a listed
+  device cannot.
+
+## Reporting a new device
+
+Report a model whose `models` row is not `bundled`, has `newer_vendor_data`, or
+whose settings misbehave. Open an issue with:
+
+1. **Diagnostics**: **Settings → Devices & services → Anker eufy Integration → ⋮ →
+   Download diagnostics**. Serials are shortened, names removed. The `models` block
+   gives the product code and how the library knows it.
+2. **Model and firmware** from the device page.
+3. **What works and what does not**, per entity.
+4. **A parameter dump**, from the library's command line on a host on the same LAN:
+
+   ```bash
+   uv tool install anker-eufy-security
+   anker-eufy-security login
+   anker-eufy-security --redact-serials status --raw
+   anker-eufy-security --redact-serials coverage
+   ```
+
+   The command line signs in to eufy itself: with Home Assistant's account it ends
+   Home Assistant's session, so use another account the home is shared with. Its
+   cache in `~/.config/eufy-security/` holds the password; delete it afterwards.
+5. **For a setting**: the entity's unique id or key (`nightvision_type_new`), `status --raw`
+   before and after changing it in the eufy app, plus the app's name for the setting
+   and the value chosen.
+
+Never post passwords, full serials, email addresses, IP addresses or recordings.
+
+How the library grades and proves a model is in its own documentation: the support
+matrix (`docs/reference/devices.md`) and the guide to adding a device
+(`docs/how-to/add-a-device.md`), and how its settings files are regenerated
+(`docs/how-to/regenerate-models.md`).

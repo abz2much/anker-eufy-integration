@@ -1,0 +1,663 @@
+"""Constants for the Anker eufy Home Security integration.
+
+Everything about eufy itself lives in the ``anker-eufy-security`` library; this
+module holds only the Home Assistant side's own names.
+"""
+
+from __future__ import annotations
+
+from enum import StrEnum
+from typing import Final
+
+DOMAIN: Final = "anker_eufy_integration"
+
+# The station poll is a safety net, not the main path: guard-mode changes
+# arrive by push. 45 s is the middle of a 30-60 s band.
+POLL_INTERVAL_SECONDS: Final = 45
+# The storage record's own read, on its own timer: disk use moves slowly, and the
+# station pushes a new record whenever a format ends or another client reads it
+# (the library guide's "about 30 min").
+STORAGE_POLL_INTERVAL_SECONDS: Final = 30 * 60
+
+# The alarm panel's translation key, and the key of its entity unique id.
+GUARD_MODE_KEY: Final = "guard_mode"
+
+# How long a detection sensor stays on after the detection's own time, in seconds.
+# The station announces a detection but never its end.
+CONF_DETECTION_HOLD: Final = "detection_hold"
+DEFAULT_DETECTION_HOLD_SECONDS: Final = 10
+MIN_DETECTION_HOLD_SECONDS: Final = 5
+MAX_DETECTION_HOLD_SECONDS: Final = 300
+# The alarm panel's safety net, in minutes: how long Triggered or Pending may stand
+# with no alarm stop from the station.
+CONF_ALARM_TIMEOUT: Final = "alarm_timeout"
+DEFAULT_ALARM_TIMEOUT_MINUTES: Final = 10
+MIN_ALARM_TIMEOUT_MINUTES: Final = 1
+MAX_ALARM_TIMEOUT_MINUTES: Final = 60
+# Which image a detection shows.
+CONF_CAMERA_IMAGE: Final = "camera_image"
+
+
+class CameraImageMode(StrEnum):
+    """The Camera image option's three choices; the stored option value.
+
+    The choices and the default are the library's "Suggested configuration" table
+    (anker-eufy-security docs/how-to/home-assistant.md, "Camera images").
+    """
+
+    # HD from the recording: the thumbnail, then the trigger frame replaces it.
+    HD = "hd"
+    # Fast thumbnail only: no playback, no ffmpeg.
+    THUMBNAIL = "thumbnail"
+    # HD only: the trigger frame, with no low-resolution image in between.
+    HD_ONLY = "hd_only"
+
+
+DEFAULT_CAMERA_IMAGE: Final = CameraImageMode.HD
+# 1-based keyframe selected by Refresh event image (not automatic detections).
+CONF_REFRESH_KEYFRAME: Final = "refresh_keyframe"
+DEFAULT_REFRESH_KEYFRAME: Final = 1
+MAX_REFRESH_KEYFRAME: Final = 5
+# Off by default: a camera with no detection image may ask for a live keyframe, which
+# wakes a battery camera, at most once per cooldown.
+CONF_LIVE_SNAPSHOT: Final = "live_snapshot"
+LIVE_SNAPSHOT_COOLDOWN_SECONDS: Final = 300
+# Off by default: Capture live image waits for the stream's picture size to settle and
+# shows the largest keyframe (the library's ``full_resolution``), which keeps a battery
+# camera awake longer. Off takes the first keyframe. A change reloads the entry.
+CONF_FULL_RESOLUTION_CAPTURE: Final = "full_resolution_capture"
+# On by default: one authenticated read with the saved session that says whether eufy
+# still accepts it, never a sign-in. Without it a kick-out by another client is noticed
+# only when a command next needs eufy, which on an account of HomeBases alone can be never.
+CONF_SESSION_PROBE: Final = "session_probe"
+# Days of stills kept as files in the media folder (history.py); 0 writes none.
+CONF_EVENT_HISTORY_DAYS: Final = "event_history_days"
+DEFAULT_EVENT_HISTORY_DAYS: Final = 7
+MAX_EVENT_HISTORY_DAYS: Final = 365
+# Each HomeBase recording also copied into the history as an MP4 (recordings.py); off
+# by default. Needs the event history on.
+CONF_EVENT_VIDEOS: Final = "event_videos"
+# The record action's default length in seconds (HA's own camera.record uses 30 s).
+# Read at each call, so a change applies without a reload.
+CONF_RECORD_LENGTH: Final = "record_length"
+DEFAULT_RECORD_LENGTH_SECONDS: Final = 30
+# What a camera's live view sends its players (live_convert.py).
+CONF_LIVE_VIEW_FORMAT: Final = "live_view_format"
+
+
+class LiveViewFormat(StrEnum):
+    """The Live view format option's three choices; the stored option value."""
+
+    # The camera's own video, untouched: no decode, no encode.
+    NATIVE = "native"
+    # H.265 converted to H.264 at every second picture, at most 720 lines high.
+    H264_LOW_CPU = "h264_low_cpu"
+    # H.265 converted to H.264 at the camera's size and picture rate.
+    H264 = "h264"
+
+
+DEFAULT_LIVE_VIEW_FORMAT: Final = LiveViewFormat.NATIVE
+MIN_RECORD_LENGTH_SECONDS: Final = 5
+MAX_RECORD_LENGTH_SECONDS: Final = 300
+# P2P sessions held to each HomeBase (the library's ``Station.max_sessions``); its range
+# and default are the library's. Applied to running stations without a reload.
+CONF_STATION_SESSIONS: Final = "station_sessions"
+# eufy's cloud push (FCM), off by default: the only path a detection takes from a
+# device whose ``Station.local_detections_for`` is not verified (a camera without a
+# HomeBase, a HomeBase 2). Started after the platforms, in the background; a change reloads the
+# entry.
+CONF_CLOUD_PUSH: Final = "cloud_push"
+# On by default: the repair naming the cameras whose detections the armed mode in force
+# holds back (``errors.sync_mode_holds_detections_issue``). Off raises none and deletes
+# the entry's; the sensor and diagnostics are unchanged. A change reloads the entry.
+CONF_MODE_HOLDS_DETECTIONS_REPAIR: Final = "mode_holds_detections_repair"
+# Every device-list fetch asks every eufy cloud region (the library's ``scan_regions``),
+# off by default: a region that listed no devices is otherwise not asked again. A
+# change reloads the entry.
+CONF_SCAN_REGIONS: Final = "scan_regions"
+# The country the account logs in with (ISO 3166 alpha-2), as the eufy app does: eufy
+# lists a device only to a login with the country it is held under. Empty means Home
+# Assistant's country. A change reloads the entry and asks every login scope once.
+CONF_COUNTRY: Final = "country"
+# Further countries the account signs in with, one sign-in each on the country's home
+# region: a home shared from an account in another country is listed only under that
+# country. A change reloads the entry and asks every login scope once.
+CONF_EXTRA_COUNTRIES: Final = "extra_countries"
+# The wait before a failed first push start is tried again, doubling up to the cap.
+# The library restarts a listener that has listened once by itself.
+PUSH_START_RETRY_MIN_SECONDS: Final = 60.0
+PUSH_START_RETRY_MAX_SECONDS: Final = 30 * 60.0
+# The repair issue for an event history written where the container does not keep it.
+ISSUE_MEDIA_NOT_PERSISTENT: Final = "media_not_persistent"
+# Home Assistant's page on its media folder, linked from that issue.
+MEDIA_DOCS_URL: Final = "https://www.home-assistant.io/more-info/local-media/setup-media/"
+# The integration's firewall notes (the lan_reply_blocked repair's link).
+FIREWALL_DOCS_URL: Final = (
+    "https://github.com/abz2much/anker-eufy-integration/blob/main/docs/network.md#firewall"
+)
+# The first probe waits for the P2P starts to settle and keeps setup itself cloud-free.
+SESSION_PROBE_FIRST_DELAY_SECONDS: Final = 60
+# Four reads a day, next to the library's own 24 hourly ones on an account with an
+# on-demand station. Not user-tunable: nobody is invited to a one-minute probe.
+SESSION_PROBE_INTERVAL_SECONDS: Final = 6 * 60 * 60
+# The options flow's only step. Deliberately not named ``STEP_*``: every ``STEP_``
+# constant is looked up under ``config.step`` by tests/test_packaging.py, and this
+# step lives under ``options.step``.
+OPTIONS_STEP_INIT: Final = "init"
+# The options form's collapsible sections, in form order; each holds the options
+# OPTIONS_SECTIONS in config_flow.py names. The options are stored flat.
+OPTIONS_SECTION_DETECTIONS: Final = "detections"
+OPTIONS_SECTION_CAMERA_IMAGES: Final = "camera_images"
+OPTIONS_SECTION_LIVE_VIEW: Final = "live_view"
+OPTIONS_SECTION_HISTORY: Final = "history"
+OPTIONS_SECTION_EUFY_ACCOUNT: Final = "eufy_account"
+OPTIONS_SECTION_MORE_COUNTRIES: Final = "more_countries"
+
+# Diagnostic entity keys, each the translation key and the key of its unique id.
+BATTERY_KEY: Final = "battery"
+SIGNAL_STRENGTH_KEY: Final = "signal_strength"
+FIRMWARE_KEY: Final = "firmware"
+EMMC_USED_KEY: Final = "emmc_used"
+MODEL_KEY: Final = "model"
+# The station's storage record (disk and eMMC), each the translation key and the key
+# of its unique id. The disk ones exist once the record reports a disk, the eMMC ones
+# once it reports the eMMC. The eMMC's used space is "emmc_used_space", not
+# "emmc_used": that key is the station's eMMC use-% dump sensor, on the same serial.
+DISK_USED_KEY: Final = "disk_used"
+DISK_SIZE_KEY: Final = "disk_size"
+DISK_FREE_KEY: Final = "disk_free"
+DISK_USED_PERCENT_KEY: Final = "disk_used_percent"
+DISK_TEMPERATURE_KEY: Final = "disk_temperature"
+DISK_PROBLEM_KEY: Final = "disk_problem"
+DISK_FORMATTING_KEY: Final = "disk_formatting"
+EMMC_WEAR_KEY: Final = "emmc_wear"
+EMMC_USED_SPACE_KEY: Final = "emmc_used_space"
+EMMC_FREE_KEY: Final = "emmc_free"
+EMMC_SIZE_KEY: Final = "emmc_size"
+EMMC_PROBLEM_KEY: Final = "emmc_problem"
+# A device's local medium (SD card or built-in eMMC) from its status answer: whether it
+# is usable, and the app's meaning of its status.
+EMMC_USABLE_KEY: Final = "emmc_usable"
+EMMC_STATE_KEY: Final = "emmc_state"
+# Power and storage state from the parameter dump, each the key of its unique id;
+# an entity exists once its device's state reports the field.
+CHARGING_KEY: Final = "charging"
+SOLAR_CHARGING_KEY: Final = "solar_charging"
+SOLAR_INTENSITY_KEY: Final = "solar_intensity"
+BATTERY_TEMPERATURE_KEY: Final = "battery_temperature"
+# Battery health (param 1198) as a device field: the key of the library's
+# ``battery_healthy`` setting, so a T8160's row from that setting is reused.
+BATTERY_HEALTH_KEY: Final = "battery_healthy"
+WORKING_DAYS_KEY: Final = "working_days"
+DETECTED_EVENTS_KEY: Final = "detected_events"
+RECORDED_EVENTS_KEY: Final = "recorded_events"
+# Whether the guard mode in force lets a device's detections out (``Station.detection_delivery``).
+DETECTION_DELIVERY_KEY: Final = "detection_delivery"
+BATTERY_LOW_KEY: Final = "battery_low"
+STORAGE_PROBLEM_KEY: Final = "storage_problem"
+# Raw library values shown as attributes, never mapped to text here.
+ATTR_SOLAR_CHARGING: Final = "solar_charging"
+ATTR_POWER_SOURCE: Final = "power_source"
+ATTR_STORAGE_STATUS: Final = "storage_status"
+# The Connected sensors (connectivity.py): a HomeBase's session, a paired device's 1131.
+CONNECTED_KEY: Final = "connected"
+# A paired device's raw offline reason (1131 above 1), which the app never names.
+ATTR_OFFLINE_CODE: Final = "offline_code"
+# The station's subsystem versions by param id (the subsystems are unnamed).
+ATTR_SUBSYSTEM_FIRMWARE: Final = "subsystem_firmware"
+# The raw per-mode siren action, by lower-case guard mode name.
+ATTR_SIREN_ACTIONS: Final = "siren_actions"
+# The update entity's secondary firmware and whether eufy forces the offered update.
+ATTR_SECONDARY_FIRMWARE: Final = "secondary_firmware"
+ATTR_FORCED: Final = "forced"
+
+# The detection event entity's translation key and unique-id key: one per camera,
+# fired once per detection the library delivers, and again for a more specific kind.
+DETECTION_EVENT_KEY: Final = "detection"
+# A camera's detection binary sensors, each the translation key and the key of its
+# unique id: on at a detection of its class, off a hold later.
+MOTION_DETECTED_KEY: Final = "motion_detected"
+PERSON_DETECTED_KEY: Final = "person_detected"
+PET_DETECTED_KEY: Final = "pet_detected"
+VEHICLE_DETECTED_KEY: Final = "vehicle_detected"
+# The bus event for every push no entity consumes.
+EVENT_EUFY_HOME_SECURITY: Final = "anker_eufy_integration_event"
+# The detection's own time as an ISO timestamp, never its arrival time.
+ATTR_TRIGGERED_AT: Final = "triggered_at"
+# The name eufy recognised, on an identified person only.
+ATTR_PERSON_NAME: Final = "person_name"
+# The station's alarm lifecycle event: triggered, stopped, delay.
+ALARM_EVENT_KEY: Final = "alarm"
+# The station's guard-mode change event, fired only from an authenticated push.
+ARMING_EVENT_KEY: Final = "arming"
+# A catalogued doorbell's ring event.
+DOORBELL_EVENT_KEY: Final = "doorbell"
+# Who changed the guard mode, as a source label (keypad, key fob, app), never the
+# sender-supplied user name.
+ATTR_CHANGED_BY: Final = "changed_by"
+# Whether the push behind an alarm event was authenticated (GCM or cloud). An ECB
+# trigger or delay still fires the alarm event, marked False, so an automation can
+# refuse one that could be forged.
+ATTR_AUTHENTICATED: Final = "authenticated"
+# Who stopped the alarm, on an alarm_stopped fired from the library's AlarmChanged:
+# the library's AlarmStopSource name (app, keypad, homebase), absent when unknown.
+ATTR_STOP_SOURCE: Final = "stop_source"
+# The guard mode the user selected, beside the panel state that shows the mode in
+# force: "schedule" while a schedule drives the station.
+ATTR_SELECTED_MODE: Final = "selected_mode"
+# While the panel shows pending: the entry delay's seconds and when it runs out (UTC).
+ATTR_DELAY_SECONDS: Final = "delay_seconds"
+ATTR_DELAY_UNTIL: Final = "delay_until"
+
+STEP_USER: Final = "user"
+# Reauth: the new password, then (only when another client holds the session) an
+# explicit confirmation before Home Assistant takes it back.
+STEP_REAUTH_CONFIRM: Final = "reauth_confirm"
+STEP_REAUTH_TAKE_OVER: Final = "reauth_take_over"
+# The user-started sign-in from the entry's menu; the take-over
+# confirmation above is shared with reauth.
+STEP_RECONFIGURE: Final = "reconfigure"
+# The code of eufy's two-step verification, after any of the steps above signed in.
+STEP_VERIFY_CODE: Final = "verify_code"
+CONF_VERIFY_CODE: Final = "verify_code"
+# eufy's captcha, shown as a picture, in place of the code step when eufy asks for one.
+STEP_CAPTCHA: Final = "captcha"
+CONF_CAPTCHA_ANSWER: Final = "captcha_answer"
+
+# Config-flow form errors (config.error in strings.json). Each string is a remedy.
+ERROR_INVALID_EMAIL: Final = "invalid_email"
+ERROR_LOGIN_CHALLENGE: Final = "login_challenge"
+ERROR_INVALID_AUTH: Final = "invalid_auth"
+ERROR_LOGIN_LIMITED: Final = "login_limited"
+ERROR_SESSION_REPLACED: Final = "session_replaced"
+ERROR_CANNOT_CONNECT: Final = "cannot_connect"
+# eufy did not take the two-step code (wrong or expired); a new one may be on its way.
+ERROR_INVALID_VERIFY_CODE: Final = "invalid_verify_code"
+# eufy did not take the captcha answer; it sent a new captcha.
+ERROR_INVALID_CAPTCHA: Final = "invalid_captcha"
+# eufy refused the code answer outright and dropped the pending sign-in; a new sign-in
+# e-mails a new code.
+ERROR_VERIFICATION_REFUSED: Final = "verification_refused"
+# eufy accepted the sign-in, then refused the session even after one more sign-in.
+ERROR_SESSION_REJECTED: Final = "session_rejected"
+
+# Translated exceptions (the top-level "exceptions" key of strings.json).
+EXC_AUTH_FAILED: Final = "auth_failed"
+# An arm or disarm the station answered but did not apply.
+EXC_GUARD_MODE_NOT_APPLIED: Final = "guard_mode_not_applied"
+EXC_GUARD_MODE_NOT_SUPPORTED: Final = "guard_mode_not_supported"
+EXC_GUARD_MODE_REJECTED: Final = "guard_mode_rejected"
+EXC_GUARD_MODE_COMMAND_UNSUPPORTED: Final = "guard_mode_command_unsupported"
+# A setting write the station answered but did not apply. The entity keeps
+# the last value it read, so nothing shows a value the station never took.
+EXC_SETTING_NOT_APPLIED: Final = "setting_not_applied"
+EXC_SETTING_REJECTED: Final = "setting_rejected"
+EXC_SETTING_COMMAND_UNSUPPORTED: Final = "setting_command_unsupported"
+# An arm or write the station refused for the account it was sent under (-104).
+EXC_ACCOUNT_REJECTED: Final = "account_rejected"
+# A setting write for a device the station cannot address: eufy's device list does
+# not pair it to this station, or its cloud record names no slot. Both are ordinary
+# runtime states rather than programming errors, so both are named.
+EXC_SETTING_DEVICE_UNAVAILABLE: Final = "setting_device_unavailable"
+# A setting write that timed out: it may still apply, the next poll shows whether it did.
+EXC_SETTING_UNCONFIRMED: Final = "setting_unconfirmed"
+# A setting value the library refused before sending (off its step, outside its domain).
+EXC_SETTING_VALUE_INVALID: Final = "setting_value_invalid"
+# A lamp switched while the setting that enables its control reads off; nothing sent.
+EXC_LIGHT_CONTROL_OFF: Final = "light_control_off"
+# An arm or disarm that could not reach the station.
+EXC_STATION_UNREACHABLE: Final = "station_unreachable"
+# The same for a station that connects on demand (a battery camera without a
+# HomeBase): it sleeps between commands, so the remedy is to try again.
+EXC_ON_DEMAND_UNREACHABLE: Final = "on_demand_unreachable"
+# A command or capture that failed while another client's login had ended the eufy
+# session: waking a battery camera needs a key from eufy, which
+# refuses the ended session. The remedy is the account's repair, not the camera.
+EXC_SESSION_REPLACED_SEE_REPAIRS: Final = "session_replaced_see_repairs"
+# An arm or disarm refused because the station rejects even its re-fetched key.
+EXC_STATION_KEY_REJECTED: Final = "station_key_rejected"
+# An arm or disarm refused because eufy serves no key the station can use.
+EXC_STATION_KEY_UNUSABLE: Final = "station_key_unusable"
+# An arm or disarm that needed eufy's cloud, which refused or was down.
+EXC_CLOUD_UNAVAILABLE: Final = "cloud_unavailable"
+# No cached device list and no cloud to fetch one from: setup retries.
+EXC_CACHE_UNAVAILABLE: Final = "cache_unavailable"
+# A "Refresh device list" press whose cloud fetch failed; nothing changed.
+EXC_DEVICE_LIST_REFRESH_FAILED: Final = "device_list_refresh_failed"
+# A preset or live capture pressed while the library holds the camera for another
+# capture; nothing was sent. The busy rule is the library's.
+EXC_CAPTURE_IN_PROGRESS: Final = "capture_in_progress"
+# A preset capture for a slot the last read showed unset; nothing was sent.
+EXC_PRESET_NOT_SET: Final = "preset_not_set"
+# A preset action on a camera whose model has no pan/tilt presets.
+EXC_PRESETS_UNSUPPORTED: Final = "presets_unsupported"
+# A preset capture on a camera that has presets but no preset picture behind its station.
+EXC_PRESET_IMAGE_UNSUPPORTED: Final = "preset_image_unsupported"
+# A default-preset write the camera refused with -502, its "set anyway?" question.
+# Never answered with confirm on the user's behalf.
+EXC_DEFAULT_PRESET_NEEDS_CONFIRMATION: Final = "default_preset_needs_confirmation"
+# A pan/tilt step the camera refused: it was still moving after the library's retries.
+EXC_PAN_TILT_NOT_APPLIED: Final = "pan_tilt_not_applied"
+EXC_PAN_TILT_UNSUPPORTED: Final = "pan_tilt_unsupported"
+# The zoom action on a pan/tilt camera whose model has no zoom.
+EXC_ZOOM_UNSUPPORTED: Final = "zoom_unsupported"
+EXC_ZOOM_NEEDS_SINGLE_VIEW: Final = "zoom_needs_single_view"
+# A camera command the station refused with receipt -108: it does not handle it.
+EXC_PTZ_COMMAND_NOT_HANDLED: Final = "ptz_command_not_handled"
+# A save into a camera that already stores its most slots; nothing was sent when the
+# last read showed it.
+EXC_PRESETS_FULL: Final = "presets_full"
+# A save the camera took without the read-back showing the slot stored.
+EXC_PRESET_NOT_SAVED: Final = "preset_not_saved"
+# A save with make_default: stored, but the read-back does not show it as default.
+EXC_PRESET_SAVED_NOT_DEFAULT: Final = "preset_saved_not_default"
+# A delete the camera took while the read-back still shows the slot in use.
+EXC_PRESET_NOT_DELETED: Final = "preset_not_deleted"
+# A slot index the camera does not have; nothing was sent.
+EXC_PRESET_SLOT_UNKNOWN: Final = "preset_slot_unknown"
+EXC_PRESET_SAVE_UNSUPPORTED: Final = "preset_save_unsupported"
+EXC_PRESET_DELETE_UNSUPPORTED: Final = "preset_delete_unsupported"
+EXC_PRESET_DEFAULT_UNSUPPORTED: Final = "preset_default_unsupported"
+# A preset picture from the card that is no JPEG or too large; nothing was stored.
+EXC_PRESET_IMAGE_INVALID: Final = "preset_image_invalid"
+# The record action: one capture per camera at a time; nothing was started.
+EXC_RECORDING_IN_PROGRESS: Final = "recording_in_progress"
+# The record action with the event history off: a clip has nowhere to go.
+EXC_RECORDING_NEEDS_HISTORY: Final = "recording_needs_history"
+# The record action on a camera without a live stream.
+EXC_RECORDING_UNSUPPORTED: Final = "recording_unsupported"
+# A live open past the sessions per HomeBase option (LiveStreamLimitError).
+EXC_LIVE_STREAM_LIMIT: Final = "live_stream_limit"
+# A capture the camera did not deliver: not woken, or no keyframe in time.
+EXC_CAMERA_UNAVAILABLE: Final = "camera_unavailable"
+# A clip the camera delivered but that could not be stored (ffmpeg or the media folder).
+EXC_RECORDING_FAILED: Final = "recording_failed"
+# The stop_recording action with no clip running on the camera.
+EXC_RECORDING_NOT_RUNNING: Final = "recording_not_running"
+# A clip stopped before the camera sent its first picture: nothing was saved.
+EXC_RECORDING_STOPPED_EMPTY: Final = "recording_stopped_empty"
+# A security mode the select shows but cannot set (a custom mode, geofencing).
+EXC_SECURITY_MODE_NOT_SETTABLE: Final = "security_mode_not_settable"
+# A siren command the device acknowledged but never confirmed.
+EXC_SIREN_NOT_CONFIRMED: Final = "siren_not_confirmed"
+# A siren command the device answered with an error (a -108 receipt included).
+EXC_SIREN_REJECTED: Final = "siren_rejected"
+# A siren command the station refused for the account it was sent under (-104).
+EXC_SIREN_ACCOUNT_REJECTED: Final = "siren_account_rejected"
+# A siren command the library refused before sending: the alarm is not offered, or the
+# device is not paired to the station in eufy's latest device list.
+EXC_SIREN_UNSUPPORTED: Final = "siren_unsupported"
+# A HomeBase siren duration above the longest the library sends; nothing was sent.
+EXC_SIREN_DURATION_INVALID: Final = "siren_duration_invalid"
+# A lock or unlock asked of a lock entity: the library sends no lock command yet.
+EXC_LOCK_NOT_SUPPORTED: Final = "lock_not_supported"
+# An open or close of a garage door whose position is unknown; nothing was sent.
+EXC_GARAGE_DOOR_POSITION_UNKNOWN: Final = "garage_door_position_unknown"
+# An open or close of a garage door while another command of that door, or of the other
+# door on its camera, waits for its report; nothing was sent.
+EXC_GARAGE_DOOR_MOVING: Final = "garage_door_moving"
+EXC_GARAGE_OTHER_DOOR_MOVING: Final = "garage_other_door_moving"
+
+# Repair issue translation keys (the top-level "issues" key of strings.json). Each
+# issue id is the key followed by the entry id, and for a station's issue the
+# station's device-registry id: never a serial.
+# Another client's login ended the session; fixable by one confirmed login.
+ISSUE_SESSION_REPLACED: Final = "session_replaced"
+# eufy is refusing sign-ins, with a known wait.
+ISSUE_LOGIN_LIMITED: Final = "login_limited"
+# The same, when eufy gave no wait: no English is ever passed as a placeholder.
+ISSUE_LOGIN_LIMITED_NO_WAIT: Final = "login_limited_no_wait"
+# The library's own login budget on one cluster is spent; eufy refused nothing.
+ISSUE_LOGIN_BUDGET: Final = "login_budget"
+# A station rejects even its re-fetched key; fixable by releasing the latch.
+ISSUE_KEY_REJECTED: Final = "key_rejected"
+# A station's key or owner id was fetched again without a sign-in.
+ISSUE_CREDENTIALS_REFRESHED: Final = "credentials_refreshed"
+# The same, and it cost one eufy sign-in.
+ISSUE_CREDENTIALS_REFRESHED_LOGIN: Final = "credentials_refreshed_login"
+# A station stamps its records with another owner account, so it may drop our
+# commands silently. Neither account id is ever kept or shown.
+ISSUE_ACCOUNT_ID_MISMATCH: Final = "account_id_mismatch"
+# Cloud push is switched on but not listening; the library keeps retrying.
+ISSUE_PUSH_NOT_RUNNING: Final = "push_not_running"
+# Cloud push is off, and a served station does not push its detections over the LAN.
+ISSUE_PUSH_NEEDED: Final = "push_needed"
+# The guard mode in force holds back the detections of devices of a station.
+ISSUE_MODE_HOLDS_DETECTIONS: Final = "mode_holds_detections"
+# The same, when no armed mode the station reports sends them.
+ISSUE_MODE_HOLDS_DETECTIONS_NOWHERE: Final = "mode_holds_detections_nowhere"
+# The cloud holds no key for the cipher a station named, under the station's owner.
+ISSUE_CIPHER_UNAVAILABLE: Final = "cipher_unavailable"
+# The cloud answers for the cipher a station named, but no record carries its key.
+ISSUE_CIPHER_KEY_MISSING: Final = "cipher_key_missing"
+# eufy serves a station a key that does not parse (the legacy RSA handshake); no
+# re-fetch helps, so the issue is not fixable.
+ISSUE_KEY_UNUSABLE: Final = "key_unusable"
+# The account lists no devices in any eufy cloud region, and none is asked again.
+ISSUE_NO_DEVICES: Final = "no_devices"
+# Invitations sent to the account that it has not accepted in the eufy app.
+ISSUE_PENDING_INVITES: Final = "pending_invites"
+# eufy lists a station whose P2P id local connections do not accept; it is left out.
+ISSUE_STATION_P2P_ID_UNSUPPORTED: Final = "station_p2p_id_unsupported"
+# eufy lists a station the eufy app reaches only over WebRTC; it and its devices are left out.
+ISSUE_STATION_WEBRTC_ONLY: Final = "station_webrtc_only"
+# eufy lists a device whose serial is not letters and digits; it is left out.
+ISSUE_DEVICE_SERIAL_UNSUPPORTED: Final = "device_serial_unsupported"
+# Controls of a setting's versions the eufy app does not use are on; fixable by a reset
+# to the app's defaults.
+ISSUE_VARIANT_RESET: Final = "variant_reset"
+# A station on Home Assistant's own network connects only through eufy's servers: its
+# replies to the LAN search do not arrive (a firewall drops them).
+ISSUE_LAN_REPLY_BLOCKED: Final = "lan_reply_blocked"
+
+# Camera snapshots. The camera entity's unique-id key; it has no name of its
+# own, the camera is its device.
+CAMERA_KEY: Final = "camera"
+# The E340 doorbell's main-lens camera (main_lens.py).
+MAIN_LENS_KEY: Final = "main_lens"
+# The per-camera "Capture live image" button's translation key and the key of its unique
+# id: one live keyframe on demand, which wakes a battery camera.
+CAPTURE_LIVE_IMAGE_KEY: Final = "capture_live_image"
+# The "Refresh image" button's translation key and unique-id key: the
+# image of the camera's newest recorded event, per the Camera image option. It never
+# wakes a camera paired to a HomeBase; it wakes a standalone one (its still is a command).
+REFRESH_IMAGE_KEY: Final = "refresh_image"
+# The account's "Refresh device list" button's translation key and unique-id key:
+# one cloud device-list fetch per press.
+REFRESH_DEVICE_LIST_KEY: Final = "refresh_device_list"
+# Pan/tilt presets. The per-camera "Refresh presets" CONFIG
+# button's translation key and unique-id key: one slot read per press, which wakes a
+# battery camera; never pressed by setup.
+REFRESH_PRESETS_KEY: Final = "refresh_presets"
+# The per-slot "Capture preset n" button's translation key (its unique-id key carries
+# the slot index, see presets.preset_capture_key), and the camera entity service's
+# name.
+CAPTURE_PRESET_KEY: Final = "capture_preset"
+SERVICE_CAPTURE_PRESET: Final = CAPTURE_PRESET_KEY
+# The per-slot "Preset n image" image entity's translation key.
+PRESET_IMAGE_KEY: Final = "preset_image"
+# The per-camera "Last event" image entity (the camera's shown detection image).
+LAST_EVENT_IMAGE_KEY: Final = "last_event"
+# The per-camera "Default preset" CONFIG select's translation key and unique-id key:
+# the slot the camera returns to on its own when idle.
+DEFAULT_PRESET_KEY: Final = "default_preset"
+# The live-view preset select, and its option for "wherever the camera stands".
+LIVE_PRESET_KEY: Final = "live_preset"
+LIVE_PRESET_CAMERA_DEFAULT: Final = "camera_default"
+# The station's security-mode select: translation key and unique-id key.
+SECURITY_MODE_KEY: Final = "security_mode"
+# The pan/tilt step buttons' translation and unique-id keys, one fixed step each.
+PAN_LEFT_KEY: Final = "pan_left"
+PAN_RIGHT_KEY: Final = "pan_right"
+TILT_UP_KEY: Final = "tilt_up"
+TILT_DOWN_KEY: Final = "tilt_down"
+# The "Save current view" button's translation and unique-id key.
+SAVE_VIEW_KEY: Final = "save_view"
+# The siren's translation and unique-id key: a camera's own siren, or the HomeBase's.
+SIREN_KEY: Final = "siren"
+# The lock entity's translation and unique-id key.
+LOCK_KEY: Final = "lock"
+# The garage door cover's unique-id key (``garage_door_<door>``) and translation key; a
+# camera with two doors names them with the door's letter (``GARAGE_DOOR_LETTERED_KEY``).
+GARAGE_DOOR_KEY: Final = "garage_door"
+GARAGE_DOOR_LETTERED_KEY: Final = "garage_door_lettered"
+# The lock entity's attributes: the library's lock state name and the reported raw value.
+ATTR_LOCK_STATE: Final = "lock_state"
+ATTR_RAW_VALUE: Final = "raw_value"
+# The HomeBase siren's length when turn_on names no duration.
+STATION_SIREN_DEFAULT_SECONDS: Final = 30
+# How long a HomeBase session may be down before its entities show unavailable: the
+# library reconnects within about a second, so a drop that recovers within this is no
+# outage (library guide, Availability).
+CONNECTION_LOSS_GRACE_SECONDS: Final = 10
+# The live-view zoom number's translation and unique-id key.
+LIVE_ZOOM_KEY: Final = "live_zoom"
+# The live-view zoom slider's step, and the step of one zoom action.
+LIVE_ZOOM_STEP: Final = 0.5
+ZOOM_ACTION_STEP: Final = 1.0
+# The camera entity's pan/tilt/zoom actions, for camera cards.
+SERVICE_PAN_TILT: Final = "pan_tilt"
+SERVICE_GOTO_PRESET: Final = "goto_preset"
+SERVICE_ZOOM: Final = "zoom"
+SERVICE_SAVE_PRESET: Final = "save_preset"
+SERVICE_DELETE_PRESET: Final = "delete_preset"
+# The camera entity's record action, its field and its response keys.
+SERVICE_RECORD: Final = "record"
+SERVICE_STOP_RECORDING: Final = "stop_recording"
+ATTR_DURATION: Final = "duration"
+ATTR_MEDIA_CONTENT_ID: Final = "media_content_id"
+ATTR_COMPLETE: Final = "complete"
+# A HA-side cap on one remux of a clip to MP4 (a stream copy, no decode).
+CLIP_REMUX_TIMEOUT_SECONDS: Final = 60
+# Recordings sync: the catch-up interval, the first pass after setup (keeps setup
+# itself free of station queries), the clip length assumed when the camera reports
+# none, the attempts per recording, and a HA-side cap on one download.
+RECORDING_SYNC_INTERVAL_SECONDS: Final = 15 * 60
+RECORDING_SYNC_FIRST_DELAY_SECONDS: Final = 60
+RECORDING_DEFAULT_CLIP_SECONDS: Final = 30
+RECORDING_MAX_ATTEMPTS: Final = 3
+RECORDING_DOWNLOAD_TIMEOUT_SECONDS: Final = 300
+# The save_preset action's second field.
+ATTR_MAKE_DEFAULT: Final = "make_default"
+# The highest slot index a preset action accepts: a pan/tilt camera reports ten slots.
+PRESET_MAX_INDEX: Final = 9
+# The pan_tilt and zoom actions' field, and its values.
+ATTR_DIRECTION: Final = "direction"
+ZOOM_IN: Final = "in"
+ZOOM_OUT: Final = "out"
+# The capture_preset and goto_preset actions' field: the slot index as the camera reports it.
+ATTR_PRESET: Final = "preset"
+# The preset image entity's one attribute: its slot index, never a path.
+ATTR_PRESET_INDEX: Final = "preset_index"
+# A HA-side cap on one whole preset job (Station.async_preset_image): a cold wake of
+# up to ~10 s, the go-to, the library's own stream idle bound and its settle, with
+# margin. The library bounds each step itself; this only caps the whole.
+PRESET_CAPTURE_TIMEOUT_SECONDS: Final = 45
+# A HA-side cap on one slot read (Station.async_refresh_presets), at the live
+# keyframe's value: a wake plus one bounded query.
+PRESET_REFRESH_TIMEOUT_SECONDS: Final = 30
+# The account service device's name. A plain name, not a translation key: device-name
+# translations resolve from a cache that may be cold at setup (device_registry.py).
+ACCOUNT_DEVICE_NAME: Final = "eufy account"
+# Which tier the shown image came from: thumbnail, trigger_frame, detection_live or live.
+ATTR_IMAGE_SOURCE: Final = "image_source"
+# The codec of the camera's latest keyframe in this run (``hevc`` / ``h264``); absent before any.
+ATTR_VIDEO_CODEC: Final = "video_codec"
+# The still-cache name of a camera entity's still; a preset's is ``preset_<index>``.
+CAMERA_STILL_NAME: Final = "camera"
+# When the shown image was stored, as an ISO timestamp: differs for every stored image.
+ATTR_IMAGE_UPDATED: Final = "image_updated"
+# Safety bounds on one media operation, so a station worker never hangs. The
+# library bounds each step itself; these only cap the whole.
+TRIGGER_FRAME_TIMEOUT_SECONDS: Final = 45
+LIVE_SNAPSHOT_TIMEOUT_SECONDS: Final = 30
+# The thumbnail tier (Station.async_event_thumbnail): the library's own bounds are a
+# 15 s history query (StationSession.async_history_record) then a 12 s still fetch
+# (the method's timeout default), 27 s in all. The cap sits just above that, at the
+# live keyframe's value, so it never cuts a library-bounded step short and only
+# catches a path the library leaves unbounded (e.g. a wait for the op lock).
+THUMBNAIL_TIMEOUT_SECONDS: Final = 30
+FFMPEG_DECODE_TIMEOUT_SECONDS: Final = 20
+# The Refresh image job (Station.async_camera_image): the library walks the history back
+# one page per day over CAMERA_IMAGE_DAYS = 7 days, each page bounded at 15 s
+# (StationSession.async_list_history), 105 s in all, then fetches the still in at most
+# 12 s: 117 s. The thumbnail cap sits just above that. The trigger-frame cap is the same
+# 105 s walk plus TRIGGER_FRAME_TIMEOUT_SECONDS instead of the still fetch. Like the
+# caps above, these only bound the worker: a page at its own bound raises inside the
+# library first.
+REFRESH_THUMBNAIL_TIMEOUT_SECONDS: Final = 120
+REFRESH_TRIGGER_FRAME_TIMEOUT_SECONDS: Final = 150
+# One deferred thumbnail attempt for a detection whose history row had no
+# thumbnail yet and whose own trigger frame did not land. 60 s is the app's default
+# clip length and the live cameras' value (clip_length, command 1249, range 10-120 s).
+# Not measured.
+THUMBNAIL_RETRY_DELAY_SECONDS: Final = 60
+# A standalone camera's detection still (Station.async_event_image, THUMBNAIL): the
+# library returns the camera's newest still only when it is the detection's; one not
+# written yet is asked once more after the retry delay. The first attempt waits for the
+# camera to write the still: two samples found an older still 4-5 s after the push and
+# the detection's own 24 s after it.
+STANDALONE_THUMBNAIL_DELAY_SECONDS: Final = 15
+STANDALONE_IMAGE_RETRY_DELAY_SECONDS: Final = 20
+# The largest decoded JPEG kept in memory; a 3840x2160 frame is well under 2 MB.
+MAX_JPEG_BYTES: Final = 16 * 1024 * 1024
+# The camera still proxy asks for a new image this often at most; the image is cached,
+# so this bounds the work of a stream view, not the station's.
+CAMERA_FRAME_INTERVAL_SECONDS: Final = 30
+
+# Live video: the camera's MPEG-TS, served over Home Assistant's own
+# HTTP server and passed through untouched by default (measured on a four-core ARM
+# board: decoding one 4K HEVC stream is 0.58x realtime with four cores saturated,
+# remuxing it about 2% of one core). Converting H.265 to H.264 is the opt-in Live view
+# format option (live_convert.py), run only while a view is open.
+#
+# The route the stream view answers on. The camera serial in the path is a deliberate
+# exception to the redaction rule (the library's guide advises a random token): the
+# endpoint serves loopback peers only, go2rtc's log is local, and the URL is never logged.
+STREAM_URL_PATH: Final = "/api/anker_eufy_integration/stream/{device_sn}"
+STREAM_VIEW_NAME: Final = "api:anker_eufy_integration:stream"
+# The stream URL's query key for the instance secret; the stream component redacts it.
+STREAM_AUTH_PARAM: Final = "auth"
+# The stream URL's query key for a converted live view (a LiveViewFormat value).
+STREAM_FORMAT_PARAM: Final = "format"
+# The stream URL's query key for one lens of a stacked picture; ``main`` is the only one.
+STREAM_LENS_PARAM: Final = "lens"
+STREAM_LENS_MAIN: Final = "main"
+# Headers a reverse proxy adds; a stream request carrying any of them is refused.
+STREAM_FORWARDING_HEADERS: Final = (
+    "Forwarded",
+    "X-Forwarded-For",
+    "X-Forwarded-Host",
+    "X-Forwarded-Proto",
+    "X-Real-IP",
+)
+# MPEG-TS. The library muxes it; the integration writes the bytes through.
+STREAM_CONTENT_TYPE: Final = "video/mp2t"
+# How long a capture waits for a live view it ends to close before proceeding anyway.
+# Not a library timeout: the library bounds its own steps, and this only stops a slow
+# close holding up a time-critical detection still.
+STREAM_YIELD_TIMEOUT_SECONDS: Final = 5
+
+# The setting and choice a setting takes effect under (``power_mode=custom``), present
+# only on a setting the library marks with ``applies_when``.
+ATTR_APPLIES_WHEN: Final = "applies_when"
+# The library's label of the value in ``applies_when``, when it has one.
+ATTR_APPLIES_WHEN_LABEL: Final = "applies_when_label"
+# On a controlling setting: dependent setting key -> the option label it applies at.
+ATTR_CONTROLS: Final = "controls"
+# The library's section id of a setting (``Setting.section``), for templates.
+ATTR_SECTION: Final = "section"
+# Where a setting's value comes from: ``p2p``, ``notify`` (the station's parameter
+# notify), ``cloud`` or ``app_default`` (``StationState.setting_source``); absent while
+# there is no value.
+ATTR_VALUE_SOURCE: Final = "value_source"
+# A setting value that is JSON (an object or array), never shown as the state.
+ATTR_VALUE: Final = "value"
+# On a member of a setting's variant group: whether the eufy app uses this member for the
+# device (``Station.setting_in_use``); absent when the library cannot tell.
+ATTR_IN_USE: Final = "in_use"
+
+# Setting keys whose write changes the picture size a camera sends: a running live view
+# is ended so the next open starts at the new size (an MPEG-TS stream cannot carry a
+# size change).
+PICTURE_CHANGING_SETTINGS: Final = frozenset({"live_streaming_resolution"})

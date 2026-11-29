@@ -1,0 +1,199 @@
+# Network and security
+
+## LAN
+
+- The fastest path is Home Assistant on the **same L2 network segment** as every
+  HomeBase: it finds stations by UDP broadcast to port 32108 and opens UDP sessions to
+  them.
+- A station LAN discovery does not reach (another subnet, another site) connects
+  through **eufy's rendezvous servers**, as the eufy app does: the servers name the
+  station's addresses and the session is the same as on the LAN (commands, settings,
+  stills, live video). A HomeBase or mains camera tries them after one LAN attempt
+  without a reply, so its first connect takes about 6 s longer; once a link came
+  through them or while its connection key is still cached, and for a battery camera
+  always, from the first attempt. It needs a working eufy session (the station's
+  connection key comes from eufy) and outbound UDP 32100-32102 to eufy's servers. At
+  another site both routers must allow UDP hole punching: a symmetric NAT blocks it,
+  and there is no relay. Checked with standalone cameras: a mains camera on another
+  subnet behind a router and a battery camera at another site; a HomeBase off the LAN
+  is not tested.
+- **Home Assistant Container**: use `network_mode: host`. A bridge network does not
+  see the LAN broadcast: its stations then connect through eufy's servers, slower and
+  only while the internet is up.
+- Give every HomeBase and standalone camera a **fixed IP** (a DHCP reservation on the
+  router).
+
+## Firewall
+
+| Direction | Traffic | Needed for |
+|---|---|---|
+| Home Assistant → station | UDP 32108, then UDP to the station | discovery, every local command, stills, live video |
+| station → Home Assistant | UDP from a random high port, new every session | replies on the same session |
+| Home Assistant → internet | HTTPS to `*.eufy.com`, `security-app.eufylife.com` and `security-app-eu.eufylife.com` | sign-in, device list, device keys, session check |
+| Home Assistant → internet | UDP 32100-32102 to eufy's rendezvous servers | connecting a station LAN discovery does not reach, and waking a battery camera |
+| Home Assistant → internet | HTTPS to `*.google.com`, `*.googleapis.com` and `app-push-*.eufy.com`; TCP 5228 to `mtalk.google.com` | [Cloud push](usage.md#cloud-push) only |
+
+A host firewall that filters inbound UDP must allow **all UDP from each station's
+address**: the station's source port cannot be predicted.
+
+A HomeBase or mains camera on Home Assistant's own network whose replies that firewall
+drops still connects: the link is set up through eufy's servers, about 2.5 s later, and
+commands and video stay on the LAN. But each reconnect then needs the internet and a
+working eufy session. The repair **eufy stations on this network connect through eufy's
+servers** lists the address of each such station; it clears after the next link that
+comes up over the LAN, so reload the integration after changing the firewall. A station
+that answers the local search later than 2.5 s can show it once without a firewall in
+the way; it then clears at its next link. Ignore it to keep that path; the ignore lasts
+until the account is removed or disabled in Home Assistant.
+
+A station reached through eufy's servers needs no inbound rule when every filter on the
+way (the host firewall and the router) admits replies by connection tracking: its
+answers return as replies to Home Assistant's own packets. A stateless filter still
+needs the station's UDP admitted, as above. A router that drops new connections from
+an IoT network to Home Assistant does not block this path.
+
+## Reverse proxy
+
+Settings for a proxy (nginx, Caddy, Traefik) in front of Home Assistant:
+
+- Home Assistant: **Settings → System → Network**, enable *Use X-Forwarded-For* and
+  add the proxy's address to *Trusted proxies*.
+- `/api/websocket`: WebSocket upgrade, read and send timeouts above 60 s (Home
+  Assistant pings every 55 s).
+- `/api/hls/`: read timeout of at least 65 s. A cold HLS start answers its first
+  playlist after about 11 s; a 10 s timeout ends it with a 504 and no picture.
+
+nginx:
+
+```nginx
+location /api/websocket {
+    proxy_pass http://homeassistant:8123;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_read_timeout 1h;
+    proxy_send_timeout 1h;
+}
+
+location /api/hls/ {
+    proxy_pass http://homeassistant:8123;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_read_timeout 65s;
+}
+```
+
+## Browsers
+
+| Browser | Live video |
+|---|---|
+| Chrome, Edge, Safari | WebRTC (HEVC and H.264), first picture in about 5 s |
+| Firefox | H.264 cameras over WebRTC; no HEVC over WebRTC, so an HEVC camera gives no picture there, while HLS works, about 11 s to the first picture on a cold start. The bundled [camera card](card.md) picks the player by the camera's `video_codec` |
+
+## eufy account
+
+- The account must see the HomeBase: the owner's, or one the owner shared it with
+  in the eufy app. A shared home or device shows only after the invitation is
+  accepted; until then the repair **eufy invitation not accepted** names it, also
+  when the account already lists other devices. Its **Fix** shows each open
+  invitation in turn and accepts it from Home Assistant, with the code the sender
+  shared when eufy asks for one, then loads the shared devices; after an accept in
+  the eufy app signed in with that account, **Fix** only loads them. One Home
+  Assistant cannot accept (a home appliance) is passed over and named at the end, to
+  accept in the eufy app. Signing Home Assistant's account in on a phone can end Home
+  Assistant's session; accepting from the repair avoids that. Invitations are read
+  when the account lists no devices, when a start fetches the device list, on
+  **Refresh device list** and at the reload it starts: press it after a new invitation
+  arrives. Accepting is tested
+  with a device invitation that needed a code; a home invitation is accepted the way
+  the eufy app does it, not yet tested.
+- A sign-in from another client ends the earlier session of the same account. Give
+  Home Assistant its own account, shared from the owner's app, and accept the
+  invitation from the repair; share devices added later again.
+- eufy allows only a few sign-ins per account per day and locks the account for
+  24 hours after repeated failures. Home Assistant signs in only at setup and on
+  **Reconfigure**.
+- An account with two-step verification asks for a code at each new sign-in. eufy
+  sends it by e-mail, and the setup, re-authentication and **Reconfigure** dialogs ask
+  for it after the password. The session is saved; a restart signs in again only
+  after eufy ended it. A wrong code is asked again; when eufy refuses the answer and
+  ends that sign-in, the dialog goes back to the password: signing in again e-mails a
+  new code.
+
+## eufy sign-in country
+
+- eufy lists a device only to a sign-in with the country the device was set up or
+  shared under. With another country the account signs in fine but lists nothing.
+- Home Assistant signs in with the integration's **eufy sign-in country** option,
+  Home Assistant's own country by default (**Settings → System → General**). Set it to
+  the country your eufy app signs in with (its sign-in screen shows it).
+- A home shared with this account from an account in another country is listed only
+  to a sign-in with that country: add it under **Extra eufy sign-in countries**. Each
+  extra country signs in once more, on that country's eufy region, and its sign-ins
+  count against eufy's daily limit.
+- Extra countries are experimental: each is a separate sign-in to the same account and
+  can end Home Assistant's eufy session or the eufy app's. Use them only for a shared
+  home that is otherwise missing; remove them if the account keeps being signed out.
+- Changing either option reloads the integration, signs in once more with each new
+  country and asks eufy once for the devices.
+- Every request also carries Home Assistant's time zone, as the eufy app sends the
+  phone's.
+
+## eufy regions
+
+- eufy runs two clouds, `eu` and `us`. Each sign-in country is served by one of them,
+  which eufy names; Home Assistant signs in there only. Diagnostics call each sign-in
+  a login scope: `eu` for the sign-in country, `eu:CH` for an extra country `CH`.
+  When no country is known at all, it signs in to both clouds.
+- Each device uses the scope that listed it.
+- A scope that listed no devices is not asked again, so it costs no sign-in. A device
+  added there later stays hidden until a country option changes, or the option **Look
+  for devices under every sign-in country on each refresh** is on and **Refresh device
+  list** is pressed.
+- With that option on, every device list Home Assistant fetches asks every scope:
+  **Refresh device list**, the session check, and the hourly refresh while a camera
+  without a HomeBase is set up. A scope whose session has run out costs a sign-in.
+- When no scope lists any device, the repair issue **No eufy devices found** shows;
+  see [troubleshooting.md](troubleshooting.md#repair-issues).
+
+## HomeBase sessions
+
+A HomeBase holds about 9 P2P sessions for all clients together: the eufy app, Home
+Assistant, and any other client such as
+[eufy-security-ws](https://github.com/bropat/eufy-security-ws). Past that it drops
+one. **Sessions per HomeBase** (see [usage](usage.md#options)) sets Home Assistant's
+share; two Home Assistant instances on one HomeBase must share it, so give a test
+instance 2.
+
+## What is stored and where
+
+| Data | Location | Removed |
+|---|---|---|
+| eufy session, password, device keys, cloud push registration | Home Assistant's `.storage` | on removal of the integration (the sign-in hold-off is kept) |
+| Last image per camera and preset | `<config>/.cache/anker_eufy_integration/` (not in backups) | on removal |
+| Event history images and videos | `<media>/anker_eufy_integration/` | by the retention option; kept on removal |
+| Which recordings were copied (event videos and the card's Station list), and when event videos were switched on | Home Assistant's `.storage` | by the retention option; on removal |
+
+Event history images and videos are visible to everyone who can open Home Assistant's
+media browser.
+
+## Stream access
+
+The integration serves each camera's raw stream to Home Assistant's own stream
+components only: requests must come from the Home Assistant host itself, carry a
+per-start random key, and carry no proxy header. Anything else gets 403. Watch
+cameras through Home Assistant's camera views and cards.
+
+Those components read the stream from `127.0.0.1` on Home Assistant's own port:
+
+- **TLS on that port** (`http: ssl_certificate`) is supported. The stream URL is then
+  `https`, and its certificate is not checked on this local hop: it names your
+  domain, not 127.0.0.1.
+- **`http: server_host` bound only to a LAN address** is not supported for live
+  view: nothing then answers on 127.0.0.1. Leave `server_host` unset (all addresses)
+  or include `127.0.0.1` in it.

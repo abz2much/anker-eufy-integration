@@ -1,0 +1,1955 @@
+"""The only place library errors become Home Assistant control flow.
+
+Every function that builds a Home Assistant exception returns it, so the caller
+raises it ``from err`` and keeps the library error as the cause; ``flow_error_key``
+returns a config-flow form error key instead.
+
+The repair-issue helpers are the only mapping from library cloud and key errors to
+repair issues, and none of them logs in or calls the cloud: a kick-out or a throttle
+becomes something the user sees and decides on, never a retry. Issue ids and data
+carry only the entry id and a device-registry id; placeholders carry an account
+label, a device name and minutes, never a serial (a device left out of the device
+list only as the library redacts it), owner account id, e-mail address or password.
+
+:func:`arm_failed` and :func:`setting_write_failed` share five of their six messages
+through one placeholder, ``target`` (a lower-case mode name or an entity name), so
+the two write paths cannot drift. A message that names the station whose answer it
+reports names a paired device's target with the device's name in front
+(:func:`station_named_target`), so a HomeBase's refusal is not read as the camera's.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from collections.abc import Iterable, Mapping, Sequence
+from datetime import timedelta
+from ipaddress import ip_address
+from typing import TYPE_CHECKING, Any, Final
+
+from homeassistant.const import CONF_EMAIL
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.exceptions import (
+    ConfigEntryAuthFailed,
+    ConfigEntryNotReady,
+    HomeAssistantError,
+    ServiceValidationError,
+)
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.event import async_call_later
+from homeassistant.helpers.update_coordinator import UpdateFailed
+from homeassistant.util import dt as dt_util
+from homeassistant.util.hass_dict import HassKey
+
+from anker_eufy_security import (
+    AccountRejectedError,
+    AuthenticationError,
+    CameraWakeError,
+    CipherKeyMissingError,
+    CipherUnavailableError,
+    CipherUnusableError,
+    CloudError,
+    CloudInvite,
+    CloudProblem,
+    CommandError,
+    CommandNotAppliedError,
+    CommandUnsupportedError,
+    ConnectionChanged,
+    CredentialsRefreshed,
+    DetectionDelivery,
+    DetectionDeliveryReport,
+    EufySecurityError,
+    GuardMode,
+    KeyRejectedError,
+    LiveStreamLimitError,
+    LoginChallengeError,
+    LoginVerificationError,
+    PathWarning,
+    PtzAction,
+    PtzActionUnsupportedError,
+    RateLimitedError,
+    RefreshCooldownError,
+    RegionStatus,
+    SessionRejectedError,
+    SessionReplacedError,
+    SkippedDevice,
+    Station,
+    StationConfig,
+    UnsupportedError,
+    redact,
+    redact_serial,
+)
+from anker_eufy_security.cloud.const import LOGIN_BUDGET, LOGIN_BUDGET_WINDOW_SECONDS, scope_country
+from anker_eufy_security.devices import Support, product_name
+
+from . import detections
+from .const import (
+    CONF_COUNTRY,
+    CONF_MODE_HOLDS_DETECTIONS_REPAIR,
+    DOMAIN,
+    ERROR_CANNOT_CONNECT,
+    ERROR_INVALID_AUTH,
+    ERROR_LOGIN_CHALLENGE,
+    ERROR_LOGIN_LIMITED,
+    ERROR_SESSION_REJECTED,
+    ERROR_SESSION_REPLACED,
+    ERROR_VERIFICATION_REFUSED,
+    EXC_ACCOUNT_REJECTED,
+    EXC_AUTH_FAILED,
+    EXC_CACHE_UNAVAILABLE,
+    EXC_CAMERA_UNAVAILABLE,
+    EXC_CAPTURE_IN_PROGRESS,
+    EXC_CLOUD_UNAVAILABLE,
+    EXC_DEFAULT_PRESET_NEEDS_CONFIRMATION,
+    EXC_DEVICE_LIST_REFRESH_FAILED,
+    EXC_GARAGE_DOOR_MOVING,
+    EXC_GARAGE_DOOR_POSITION_UNKNOWN,
+    EXC_GARAGE_OTHER_DOOR_MOVING,
+    EXC_GUARD_MODE_COMMAND_UNSUPPORTED,
+    EXC_GUARD_MODE_NOT_APPLIED,
+    EXC_GUARD_MODE_NOT_SUPPORTED,
+    EXC_GUARD_MODE_REJECTED,
+    EXC_LIGHT_CONTROL_OFF,
+    EXC_LIVE_STREAM_LIMIT,
+    EXC_LOCK_NOT_SUPPORTED,
+    EXC_ON_DEMAND_UNREACHABLE,
+    EXC_PAN_TILT_NOT_APPLIED,
+    EXC_PAN_TILT_UNSUPPORTED,
+    EXC_PRESET_DEFAULT_UNSUPPORTED,
+    EXC_PRESET_DELETE_UNSUPPORTED,
+    EXC_PRESET_IMAGE_INVALID,
+    EXC_PRESET_IMAGE_UNSUPPORTED,
+    EXC_PRESET_NOT_DELETED,
+    EXC_PRESET_NOT_SAVED,
+    EXC_PRESET_NOT_SET,
+    EXC_PRESET_SAVE_UNSUPPORTED,
+    EXC_PRESET_SAVED_NOT_DEFAULT,
+    EXC_PRESET_SLOT_UNKNOWN,
+    EXC_PRESETS_FULL,
+    EXC_PRESETS_UNSUPPORTED,
+    EXC_PTZ_COMMAND_NOT_HANDLED,
+    EXC_RECORDING_FAILED,
+    EXC_RECORDING_IN_PROGRESS,
+    EXC_RECORDING_NEEDS_HISTORY,
+    EXC_RECORDING_NOT_RUNNING,
+    EXC_RECORDING_STOPPED_EMPTY,
+    EXC_RECORDING_UNSUPPORTED,
+    EXC_SECURITY_MODE_NOT_SETTABLE,
+    EXC_SESSION_REPLACED_SEE_REPAIRS,
+    EXC_SETTING_COMMAND_UNSUPPORTED,
+    EXC_SETTING_DEVICE_UNAVAILABLE,
+    EXC_SETTING_NOT_APPLIED,
+    EXC_SETTING_REJECTED,
+    EXC_SETTING_UNCONFIRMED,
+    EXC_SETTING_VALUE_INVALID,
+    EXC_SIREN_ACCOUNT_REJECTED,
+    EXC_SIREN_DURATION_INVALID,
+    EXC_SIREN_NOT_CONFIRMED,
+    EXC_SIREN_REJECTED,
+    EXC_SIREN_UNSUPPORTED,
+    EXC_STATION_KEY_REJECTED,
+    EXC_STATION_KEY_UNUSABLE,
+    EXC_STATION_UNREACHABLE,
+    EXC_ZOOM_NEEDS_SINGLE_VIEW,
+    EXC_ZOOM_UNSUPPORTED,
+    FIREWALL_DOCS_URL,
+    ISSUE_ACCOUNT_ID_MISMATCH,
+    ISSUE_CIPHER_KEY_MISSING,
+    ISSUE_CIPHER_UNAVAILABLE,
+    ISSUE_CREDENTIALS_REFRESHED,
+    ISSUE_CREDENTIALS_REFRESHED_LOGIN,
+    ISSUE_DEVICE_SERIAL_UNSUPPORTED,
+    ISSUE_KEY_REJECTED,
+    ISSUE_KEY_UNUSABLE,
+    ISSUE_LAN_REPLY_BLOCKED,
+    ISSUE_LOGIN_BUDGET,
+    ISSUE_LOGIN_LIMITED,
+    ISSUE_LOGIN_LIMITED_NO_WAIT,
+    ISSUE_MEDIA_NOT_PERSISTENT,
+    ISSUE_MODE_HOLDS_DETECTIONS,
+    ISSUE_MODE_HOLDS_DETECTIONS_NOWHERE,
+    ISSUE_NO_DEVICES,
+    ISSUE_PENDING_INVITES,
+    ISSUE_PUSH_NEEDED,
+    ISSUE_PUSH_NOT_RUNNING,
+    ISSUE_SESSION_REPLACED,
+    ISSUE_STATION_P2P_ID_UNSUPPORTED,
+    ISSUE_STATION_WEBRTC_ONLY,
+    ISSUE_VARIANT_RESET,
+    MEDIA_DOCS_URL,
+)
+
+if TYPE_CHECKING:
+    from homeassistant.config_entries import ConfigEntry
+
+    from .coordinator import StationCoordinator
+
+_LOGGER = logging.getLogger(__name__)
+
+# Per entry id: the timer that withdraws the login-limited issue when its wait is over.
+_LOGIN_LIMITED_EXPIRY: HassKey[dict[str, CALLBACK_TYPE]] = HassKey(f"{DOMAIN}_login_limited_expiry")
+
+
+def update_failed(err: EufySecurityError) -> UpdateFailed:
+    """A failed station poll; every library error, cloud errors included.
+
+    A credential problem reaches the user through the library's own event, not as a
+    second reauth path from the poll. The message is the error type and the library's
+    own message, which carries no secret; no serial is added.
+    """
+    return UpdateFailed(f"{type(err).__name__}: {err}")
+
+
+def connection_lost(event: ConnectionChanged) -> UpdateFailed:
+    """A station session that went down, or did not come up.
+
+    Handed to ``async_set_update_error``, which logs it once per outage. The message
+    names the cause and the error type only: never the serial, and not the error's
+    own text either, since that is logged by the library already.
+    """
+    cause = event.cause.value if event.cause is not None else "unknown"
+    error = type(event.error).__name__ if event.error is not None else "no error"
+    return UpdateFailed(f"station connection lost ({cause}): {error}")
+
+
+def station_not_up(error: BaseException) -> UpdateFailed:
+    """A station that did not come up at setup.
+
+    Kept as the coordinator's last exception and never logged: setup's one WARNING
+    already named the station by its redacted serial. The message names the error
+    type only.
+    """
+    return UpdateFailed(f"station did not come up: {type(error).__name__}")
+
+
+def connection_lost_at_setup() -> UpdateFailed:
+    """A station that came up at setup but whose session was down by the end of it.
+
+    Its ``ConnectionChanged(False)`` arrived before setup followed availability, so
+    the event itself is gone; the message says what happened and names nothing else.
+    """
+    return UpdateFailed("station connection lost during setup")
+
+
+def no_station_started(count: int) -> ConfigEntryNotReady:
+    """None of the account's local stations came up on its first-ever setup.
+
+    Home Assistant retries the setup, which is cloud-free on the warm cache. The
+    message holds only the count.
+    """
+    return ConfigEntryNotReady(f"none of the account's {count} stations came up")
+
+
+def cache_unavailable(err: EufySecurityError) -> ConfigEntryNotReady:
+    """No cached device list, and the cloud cannot supply one right now.
+
+    Raised only when ``async_discover`` fails, which on a warm cache it does not:
+    a degraded login alone never makes the entry not ready. The message is the
+    translation only.
+    """
+    return ConfigEntryNotReady(translation_domain=DOMAIN, translation_key=EXC_CACHE_UNAVAILABLE)
+
+
+def auth_failed(err: AuthenticationError) -> ConfigEntryAuthFailed:
+    """Setup met a password eufy rejected, or no password to sign in with.
+
+    Home Assistant starts the reauth flow from this exception.
+    The library has already dropped a rejected password,
+    so nothing signs in again until the user types a new one. The message is the
+    translation only: it never carries the password, a serial or the library's
+    own text.
+    """
+    return ConfigEntryAuthFailed(translation_domain=DOMAIN, translation_key=EXC_AUTH_FAILED)
+
+
+def is_session_replaced_failure(err: BaseException) -> bool:
+    """Did this command or capture fail because another client ended the eufy session?
+
+    Yes when ``err`` or any link of its ``__cause__`` chain is a
+    ``SessionReplacedError``, on any station: the write reconnected and eufy refused
+    the ended session when the key or owner id was fetched again. That includes an
+    on-demand camera whose wake needs a device session key while the latch is set:
+    the library fails that connect at once with ``SessionReplacedError``.
+    """
+    cause: BaseException | None = err
+    while cause is not None:
+        if isinstance(cause, SessionReplacedError):
+            return True
+        cause = cause.__cause__
+    return False
+
+
+def failure_reason(err: BaseException) -> str:
+    """What a DEBUG outcome line says failed: the error type, and the session when it is the cause.
+
+    The type name alone when the failure is the station's or the cloud's own; with
+    :func:`is_session_replaced_failure` true, the type name followed by a clause that
+    names the eufy session as replaced, points at Repairs and says the camera could
+    not be woken for it. For DEBUG lines only: never the
+    library's message text, never a serial.
+    """
+    name = type(err).__name__
+    if is_session_replaced_failure(err):
+        return (
+            f"{name}; another client ended the eufy session, so the camera could not be "
+            "woken; see Settings > System > Repairs"
+        )
+    return name
+
+
+# The messages that name the station whose answer they report.
+_STATION_NAMED_KEYS: Final = frozenset(
+    {
+        EXC_ACCOUNT_REJECTED,
+        EXC_GUARD_MODE_COMMAND_UNSUPPORTED,
+        EXC_GUARD_MODE_NOT_APPLIED,
+        EXC_GUARD_MODE_NOT_SUPPORTED,
+        EXC_GUARD_MODE_REJECTED,
+        EXC_SETTING_COMMAND_UNSUPPORTED,
+        EXC_SETTING_NOT_APPLIED,
+        EXC_SETTING_REJECTED,
+    }
+)
+
+
+def _command_key(err: CommandError, not_applied: str, unsupported: str, rejected: str) -> str:
+    """The key of a station's answer: acknowledged and not acted on (usually an owner id
+    it does not hold), refused for the account (-104), "not supported by this device"
+    (-108, -103), or any other refusal."""
+    if isinstance(err, CommandNotAppliedError):
+        return not_applied
+    if isinstance(err, AccountRejectedError):
+        return EXC_ACCOUNT_REJECTED
+    if isinstance(err, CommandUnsupportedError):
+        return unsupported
+    return rejected
+
+
+def arm_failed(
+    err: EufySecurityError,
+    target: GuardMode,
+    *,
+    station_name: str,
+    on_demand: bool = False,
+) -> HomeAssistantError:
+    """An arm or disarm the station did not apply, or could not receive.
+
+    Checked in this order, because the classes nest:
+
+    - :func:`is_session_replaced_failure`: another client's login ended the eufy
+      session; ``session_replaced_see_repairs`` points at the account's repair.
+    - ``CameraWakeError`` (also a ``CommandError``): the station answered but could
+      not wake the camera; the message says the camera may be asleep.
+    - ``CommandError``: the station was reached and did not apply the mode. Acknowledged
+      and never acted on (``CommandNotAppliedError``, usually an owner id it does not
+      hold), refused for the account it was sent under (``AccountRejectedError``, -104:
+      ``account_rejected``), answered "not supported" (``CommandUnsupportedError``, -108
+      or -103), or answered with another error (``CommandRejectedError``). The first two
+      carry the sharing hint.
+    - ``UnsupportedError`` (any other): the library refused before sending, a station
+      model whose guard mode it does not set.
+    - ``KeyRejectedError``: the write reconnected and the station rejected even its
+      re-fetched key; the station's key-rejected repair is the remedy.
+    - ``CipherUnusableError``: eufy serves no key the station's connection method can
+      use; the station's key-unusable repair explains it.
+    - ``CloudError``: the reconnect needed the key or owner id fetched again and eufy
+      was down or refused. Nothing here signs in.
+    - Anything else (``CommunicationError``, or a ``ProtocolError`` met while the
+      session came back up): the station could not be reached. With ``on_demand``
+      (a battery camera without a HomeBase) the message says the camera may be
+      asleep: a wake takes about ten seconds and may fail.
+
+    Placeholders: ``target``, the requested mode's lower-case name, and, for the
+    station's own answers and refusals, ``station``, ``station_name`` (the station's
+    eufy name: a standalone camera's own); no serial and no library text. The messages
+    without ``station`` are shared with :func:`setting_write_failed`.
+    """
+    if is_session_replaced_failure(err):
+        key = EXC_SESSION_REPLACED_SEE_REPAIRS
+    elif isinstance(err, CameraWakeError):
+        key = EXC_ON_DEMAND_UNREACHABLE
+    elif isinstance(err, CommandError):
+        key = _command_key(
+            err,
+            EXC_GUARD_MODE_NOT_APPLIED,
+            EXC_GUARD_MODE_COMMAND_UNSUPPORTED,
+            EXC_GUARD_MODE_REJECTED,
+        )
+    elif isinstance(err, UnsupportedError):
+        key = EXC_GUARD_MODE_NOT_SUPPORTED
+    elif isinstance(err, KeyRejectedError):
+        key = EXC_STATION_KEY_REJECTED
+    elif isinstance(err, CipherUnusableError):
+        key = EXC_STATION_KEY_UNUSABLE
+    elif isinstance(err, CloudError):
+        key = EXC_CLOUD_UNAVAILABLE
+    else:
+        key = EXC_ON_DEMAND_UNREACHABLE if on_demand else EXC_STATION_UNREACHABLE
+    placeholders = {"target": target.name.lower()}
+    if key in _STATION_NAMED_KEYS:
+        placeholders["station"] = station_name
+    return HomeAssistantError(
+        translation_domain=DOMAIN, translation_key=key, translation_placeholders=placeholders
+    )
+
+
+def setting_write_failed(
+    err: EufySecurityError,
+    target: str,
+    *,
+    station_name: str,
+    station_target: str | None = None,
+    on_demand: bool = False,
+) -> HomeAssistantError:
+    """A setting write the station did not apply, or could not receive.
+
+    The outcomes and order of :func:`arm_failed`, except that a ``CommandError`` (the
+    station did not apply the value, answered "not supported", or refused) has keys of
+    its own: "the change was not applied" is not "the alarm was not armed".
+
+    ``target`` is the entity's translated name, or its catalog key when it has none.
+    The station's own answers add ``station`` (``station_name``) and name the target
+    as ``station_target`` (:func:`station_named_target`; ``target`` when None). Never
+    a serial, an owner account id or the library's text.
+    A plain ``UnsupportedError`` does not arrive here: the caller maps it to
+    :func:`setting_device_unavailable`, or lets a catalog-shape programming error
+    propagate.
+    """
+    if is_session_replaced_failure(err):
+        key = EXC_SESSION_REPLACED_SEE_REPAIRS
+    elif isinstance(err, CameraWakeError):
+        key = EXC_ON_DEMAND_UNREACHABLE
+    elif isinstance(err, CommandError):
+        key = _command_key(
+            err, EXC_SETTING_NOT_APPLIED, EXC_SETTING_COMMAND_UNSUPPORTED, EXC_SETTING_REJECTED
+        )
+    elif isinstance(err, KeyRejectedError):
+        key = EXC_STATION_KEY_REJECTED
+    elif isinstance(err, CipherUnusableError):
+        key = EXC_STATION_KEY_UNUSABLE
+    elif isinstance(err, CloudError):
+        key = EXC_CLOUD_UNAVAILABLE
+    else:
+        key = EXC_ON_DEMAND_UNREACHABLE if on_demand else EXC_STATION_UNREACHABLE
+    placeholders = {"target": target}
+    if key in _STATION_NAMED_KEYS:
+        placeholders["station"] = station_name
+        if station_target is not None:
+            placeholders["target"] = station_target
+    return HomeAssistantError(
+        translation_domain=DOMAIN, translation_key=key, translation_placeholders=placeholders
+    )
+
+
+def setting_device_unavailable(target: str) -> HomeAssistantError:
+    """A setting write for a device the station cannot address right now; nothing sent.
+
+    ``Station.channel_for`` raises ``UnsupportedError`` when eufy's latest device list
+    does not pair the device to this station (until the reload it schedules) or its
+    cloud record names no channel. The device keeps its entities (the catalog
+    resolves them from the serial), so a user can press one of its controls and gets
+    this sentence, not a traceback. ``target`` is the entity's translated name, never
+    a serial; the library's message is kept only as the cause.
+    """
+    return HomeAssistantError(
+        translation_domain=DOMAIN,
+        translation_key=EXC_SETTING_DEVICE_UNAVAILABLE,
+        translation_placeholders={"target": target},
+    )
+
+
+def setting_write_unconfirmed(target: str) -> HomeAssistantError:
+    """A setting write that got no answer in time; it may still apply.
+
+    The entity shows unknown until the next state, which shows whether it did.
+    ``target`` is the entity's name, never a serial.
+    """
+    return HomeAssistantError(
+        translation_domain=DOMAIN,
+        translation_key=EXC_SETTING_UNCONFIRMED,
+        translation_placeholders={"target": target},
+    )
+
+
+def setting_value_invalid(target: str) -> ServiceValidationError:
+    """A setting value the library refused with ``ValueError``; nothing sent.
+
+    Home Assistant checks a number's range but not its step, and a string only
+    against its length and pattern; the library's ``Setting.validate`` checks the
+    rest. ``target`` is the entity's name, never a serial; no library text.
+    """
+    return ServiceValidationError(
+        translation_domain=DOMAIN,
+        translation_key=EXC_SETTING_VALUE_INVALID,
+        translation_placeholders={"target": target},
+    )
+
+
+def light_control_off(target: str, setting: str) -> ServiceValidationError:
+    """A lamp turned on or off while ``setting``, which enables its control, reads off; the
+    eufy app disables the lamp's control then. Nothing sent. ``target`` is the light's
+    name, ``setting`` the enabling setting's; never a serial.
+    """
+    return ServiceValidationError(
+        translation_domain=DOMAIN,
+        translation_key=EXC_LIGHT_CONTROL_OFF,
+        translation_placeholders={"target": target, "setting": setting},
+    )
+
+
+def siren_failed(
+    err: EufySecurityError,
+    target: str,
+    *,
+    station_name: str = "",
+    station_target: str | None = None,
+    on_demand: bool = False,
+) -> HomeAssistantError:
+    """A siren start or stop the device did not confirm, refused, or could not receive.
+
+    The order of :func:`arm_failed`, with the siren's own keys where the device
+    answered:
+
+    - :func:`is_session_replaced_failure`: ``session_replaced_see_repairs``.
+    - ``CameraWakeError``: the station could not wake the camera.
+    - ``CommandNotAppliedError``: acknowledged, never confirmed; the siren may or may
+      not have changed.
+    - ``AccountRejectedError`` (-104): the station does not accept this account.
+    - ``CommandError`` (any other, a -108 ``CommandUnsupportedError`` included): the
+      device answered with an error.
+    - ``UnsupportedError``: refused before sending (the alarm is not offered here, or the
+      device is not paired to this station).
+    - ``KeyRejectedError``, ``CipherUnusableError``, ``CloudError``: the station's key
+      repairs or the cloud, as for a setting write.
+    - Anything else (``DeviceTimeoutError``, ``CommunicationError``): the station did not
+      answer; with ``on_demand`` the camera may be asleep.
+
+    Placeholders: ``target``, the entity's name, never a serial or library text; and
+    for the account refusal ``station`` (``station_name``), with the target named as
+    ``station_target`` (:func:`station_named_target`; ``target`` when None).
+    """
+    if is_session_replaced_failure(err):
+        key = EXC_SESSION_REPLACED_SEE_REPAIRS
+    elif isinstance(err, CameraWakeError):
+        key = EXC_ON_DEMAND_UNREACHABLE
+    elif isinstance(err, CommandNotAppliedError):
+        key = EXC_SIREN_NOT_CONFIRMED
+    elif isinstance(err, AccountRejectedError):
+        key = EXC_SIREN_ACCOUNT_REJECTED
+    elif isinstance(err, CommandError):
+        key = EXC_SIREN_REJECTED
+    elif isinstance(err, UnsupportedError):
+        key = EXC_SIREN_UNSUPPORTED
+    elif isinstance(err, KeyRejectedError):
+        key = EXC_STATION_KEY_REJECTED
+    elif isinstance(err, CipherUnusableError):
+        key = EXC_STATION_KEY_UNUSABLE
+    elif isinstance(err, CloudError):
+        key = EXC_CLOUD_UNAVAILABLE
+    else:
+        key = EXC_ON_DEMAND_UNREACHABLE if on_demand else EXC_STATION_UNREACHABLE
+    placeholders = {"target": target}
+    if key == EXC_SIREN_ACCOUNT_REJECTED:
+        placeholders["station"] = station_name
+        if station_target is not None:
+            placeholders["target"] = station_target
+    return HomeAssistantError(
+        translation_domain=DOMAIN,
+        translation_key=key,
+        translation_placeholders=placeholders,
+    )
+
+
+def lock_not_supported() -> ServiceValidationError:
+    """A lock or unlock asked of a lock: the library sends no lock command yet, so nothing
+    was sent."""
+    return ServiceValidationError(translation_domain=DOMAIN, translation_key=EXC_LOCK_NOT_SUPPORTED)
+
+
+def garage_door_position_unknown() -> ServiceValidationError:
+    """An open or close of a garage door whose position is unknown: open and close cannot
+    be told apart, so nothing was sent."""
+    return ServiceValidationError(
+        translation_domain=DOMAIN, translation_key=EXC_GARAGE_DOOR_POSITION_UNKNOWN
+    )
+
+
+def garage_door_moving() -> ServiceValidationError:
+    """An open or close of a garage door whose other command still waits for its report;
+    nothing was sent."""
+    return ServiceValidationError(translation_domain=DOMAIN, translation_key=EXC_GARAGE_DOOR_MOVING)
+
+
+def garage_other_door_moving() -> ServiceValidationError:
+    """An open or close of a garage door while a command of the other door on its camera
+    still waits for its report (the camera takes one at a time); nothing was sent."""
+    return ServiceValidationError(
+        translation_domain=DOMAIN, translation_key=EXC_GARAGE_OTHER_DOOR_MOVING
+    )
+
+
+def siren_duration_invalid(longest: int) -> ServiceValidationError:
+    """A HomeBase siren duration outside 1 to the longest the library sends (``longest``
+    s); nothing sent. The placeholder is that length only."""
+    return ServiceValidationError(
+        translation_domain=DOMAIN,
+        translation_key=EXC_SIREN_DURATION_INVALID,
+        translation_placeholders={"max": str(longest)},
+    )
+
+
+def security_mode_not_settable(mode: str) -> ServiceValidationError:
+    """A security mode the select shows but does not set (Off); nothing sent.
+
+    ``mode`` is the option's name, the only placeholder.
+    """
+    return ServiceValidationError(
+        translation_domain=DOMAIN,
+        translation_key=EXC_SECURITY_MODE_NOT_SETTABLE,
+        translation_placeholders={"mode": mode},
+    )
+
+
+def flow_error_key(err: EufySecurityError) -> str:
+    """The config-flow form error for a library error met while signing in.
+
+    Checked most specific first, because the classes nest:
+    ``LoginChallengeError``, ``SessionRejectedError`` and ``LoginVerificationError`` (eufy
+    refused the code answer) are ``AuthenticationError`` but the password was right, and ``LoginLimitedError`` and ``RefreshCooldownError``
+    are both ``RateLimitedError``. Everything else, transport and station errors
+    included, means eufy could not be reached or could not finish: that key is the
+    catch-all, so the error's type and message are logged at WARNING (the form text
+    cannot say which). A two-step code challenge gets its own step in the flow, not
+    this key.
+    """
+    if isinstance(err, LoginChallengeError):
+        return ERROR_LOGIN_CHALLENGE
+    if isinstance(err, SessionRejectedError):
+        return ERROR_SESSION_REJECTED
+    if isinstance(err, LoginVerificationError):
+        return ERROR_VERIFICATION_REFUSED
+    if isinstance(err, AuthenticationError):
+        return ERROR_INVALID_AUTH
+    if isinstance(err, RateLimitedError):
+        return ERROR_LOGIN_LIMITED
+    if isinstance(err, SessionReplacedError):
+        return ERROR_SESSION_REPLACED
+    _LOGGER.warning("eufy sign-in did not complete: %s: %s", type(err).__name__, err)
+    return ERROR_CANNOT_CONNECT
+
+
+# ── repair issues ────────────────────────────────────────────────────────────
+
+
+def session_replaced_issue_id(entry_id: str) -> str:
+    """The account's session-replaced issue: one per entry."""
+    return f"{ISSUE_SESSION_REPLACED}_{entry_id}"
+
+
+def login_limited_issue_id(entry_id: str) -> str:
+    """The account's login-limited issue, with or without a known wait: one per entry."""
+    return f"{ISSUE_LOGIN_LIMITED}_{entry_id}"
+
+
+def key_rejected_issue_id(entry_id: str, device_id: str) -> str:
+    """A station's key-rejected issue, by its device-registry id, never its serial."""
+    return f"{ISSUE_KEY_REJECTED}_{entry_id}_{device_id}"
+
+
+def account_label(entry: ConfigEntry[Any]) -> str:
+    """How repair text names the account: the entry title, never an e-mail address.
+
+    The config flow titles an entry with its e-mail address, and repair text is
+    shown in the UI and exported with diagnostics. A title that is (or holds) an
+    address is shown in the library's redacted form; a title the user renamed is
+    shown as it is.
+    """
+    title = entry.title
+    email = str(entry.data.get(CONF_EMAIL, ""))
+    if "@" in title or (email and title.strip().lower() == email.strip().lower()):
+        return redact(title)
+    return title
+
+
+def media_not_persistent_issue_id(entry_id: str) -> str:
+    """The id of an entry's issue for an event history the container does not keep."""
+    return f"{ISSUE_MEDIA_NOT_PERSISTENT}_{entry_id}"
+
+
+def sync_media_not_persistent_issue(
+    hass: HomeAssistant, entry: ConfigEntry[Any], path: str | None
+) -> None:
+    """Show the issue naming ``path`` when it is not kept; ``None`` withdraws it."""
+    issue_id = media_not_persistent_issue_id(entry.entry_id)
+    if path is None:
+        ir.async_delete_issue(hass, DOMAIN, issue_id)
+        return
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        issue_id,
+        is_fixable=False,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key=ISSUE_MEDIA_NOT_PERSISTENT,
+        translation_placeholders={"path": path},
+        learn_more_url=MEDIA_DOCS_URL,
+    )
+
+
+def raise_session_replaced_issue(hass: HomeAssistant, entry: ConfigEntry[Any]) -> None:
+    """The account's fixable session-replaced issue.
+
+    Idempotent: ``async_create_issue`` updates an issue that exists. Raised from a
+    ``SessionReplacedError`` met at setup and from setup's check of the library's
+    persisted latch alike, so a latched store always shows its
+    issue whatever path the login took. It logs in nowhere: the issue's fix and
+    Reconfigure are the user's two deliberate paths to a new session.
+    """
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        session_replaced_issue_id(entry.entry_id),
+        data={"entry_id": entry.entry_id},
+        is_fixable=True,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key=ISSUE_SESSION_REPLACED,
+        translation_placeholders={"account": account_label(entry)},
+    )
+
+
+def raise_cloud_issue(hass: HomeAssistant, entry: ConfigEntry[Any], err: CloudError) -> None:
+    """Turn a kick-out or a throttle into the account's repair issue.
+
+    - ``SessionReplacedError``: the fixable issue of :func:`raise_session_replaced_issue`.
+      Only its fix logs in again, after the user confirms, because two clients on
+      one account that each took the session back by themselves would kick each
+      other out into the login lock.
+    - ``RefreshCooldownError``: nothing. It is the library's own spacing of key
+      refreshes, not eufy refusing the account. Checked before its base class.
+    - ``RateLimitedError``, ``LoginLimitedError`` included: a non-fixable issue
+      naming the local time the next sign-in is allowed, when the error gives a
+      wait; it is withdrawn at that time (:func:`_expire_login_limited_issue`). The
+      library's own login budget (``origin`` ``"budget"``) gets its own text naming
+      the sign-in country; a plain request hold-off is shown like a login limit. Each setup decides afresh
+      (:func:`delete_reload_scoped_issues`).
+    """
+    if isinstance(err, SessionReplacedError):
+        raise_session_replaced_issue(hass, entry)
+    elif isinstance(err, RefreshCooldownError):
+        return
+    elif isinstance(err, RateLimitedError):
+        if err.retry_after is not None and err.origin == "budget":
+            translation_key = ISSUE_LOGIN_BUDGET
+            placeholders = {
+                "account": account_label(entry),
+                "time": _local_time_after(err.retry_after),
+                "country": _scope_country(entry, err.scope),
+                "budget": str(LOGIN_BUDGET),
+                "window_hours": f"{LOGIN_BUDGET_WINDOW_SECONDS / 3600:g}",
+            }
+        elif err.retry_after is not None:
+            translation_key = ISSUE_LOGIN_LIMITED
+            placeholders = {
+                "account": account_label(entry),
+                "time": _local_time_after(err.retry_after),
+            }
+        else:
+            translation_key = ISSUE_LOGIN_LIMITED_NO_WAIT
+            placeholders = {"account": account_label(entry)}
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            login_limited_issue_id(entry.entry_id),
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=translation_key,
+            translation_placeholders=placeholders,
+        )
+        if err.retry_after is not None:
+            _expire_login_limited_issue(hass, entry.entry_id, err.retry_after)
+        else:
+            cancel_login_limited_expiry(hass, entry.entry_id)
+
+
+def _scope_country(entry: ConfigEntry[Any], scope: str | None) -> str:
+    """The sign-in country a refused login was for: an extra country's own, else the
+    entry's login country option (``-`` when neither is known)."""
+    if scope is not None and (country := scope_country(scope)):
+        return country
+    option = entry.options.get(CONF_COUNTRY)
+    return option if isinstance(option, str) and option else "-"
+
+
+def _local_time_after(seconds: float) -> str:
+    """Home Assistant's local time ``seconds`` from now, rounded up to the minute.
+
+    ``HH:MM`` on the same day, with the date in front on another.
+    """
+    now = dt_util.now()
+    at = now + timedelta(seconds=seconds)
+    if at.second or at.microsecond:
+        at = at.replace(second=0, microsecond=0) + timedelta(minutes=1)
+    return at.strftime("%H:%M" if at.date() == now.date() else "%Y-%m-%d %H:%M")
+
+
+def _expire_login_limited_issue(hass: HomeAssistant, entry_id: str, seconds: float) -> None:
+    """Withdraw the entry's login-limited issue once ``seconds`` have passed.
+
+    The library allows a sign-in again then; a later refusal raises a new issue.
+    Replaces the entry's earlier timer.
+    """
+    cancel_login_limited_expiry(hass, entry_id)
+
+    @callback
+    def _expired(_now: object) -> None:
+        hass.data.get(_LOGIN_LIMITED_EXPIRY, {}).pop(entry_id, None)
+        ir.async_delete_issue(hass, DOMAIN, login_limited_issue_id(entry_id))
+
+    hass.data.setdefault(_LOGIN_LIMITED_EXPIRY, {})[entry_id] = async_call_later(
+        hass, seconds, _expired
+    )
+
+
+def cancel_login_limited_expiry(hass: HomeAssistant, entry_id: str) -> None:
+    """Stop the entry's login-limited timer, if one runs."""
+    cancel = hass.data.get(_LOGIN_LIMITED_EXPIRY, {}).pop(entry_id, None)
+    if cancel is not None:
+        cancel()
+
+
+def clear_session_replaced_issue(hass: HomeAssistant, entry: ConfigEntry[Any]) -> None:
+    """A successful authenticated call proves eufy accepts the session: that issue goes.
+
+    Only the account's session-replaced issue, and nothing else: an authenticated
+    read with the cached token proves nothing about eufy's sign-in limit. Setup calls
+    it after any login that returned, since the library checks its latch first.
+    Deleting an issue that does not exist is a no-op.
+    """
+    ir.async_delete_issue(hass, DOMAIN, session_replaced_issue_id(entry.entry_id))
+
+
+def route_cloud_problem(
+    hass: HomeAssistant, entry: ConfigEntry[Any], problem: CloudProblem
+) -> None:
+    """A background cloud failure, routed to reauth or a repair issue.
+
+    - ``CipherUnavailableError`` with a station: that station's cipher-unavailable
+      issue (:func:`raise_cipher_unavailable_issue`); ``CipherKeyMissingError`` its
+      cipher-key-missing issue (:func:`raise_cipher_key_missing_issue`).
+    - ``AuthenticationError``: the reauth flow, through
+      ``async_start_reauth_if_available`` (the path setup's ``ConfigEntryAuthFailed``
+      takes too), which starts at most one flow per entry and nothing for a config
+      flow without a reauth step.
+    - ``SessionReplacedError`` and ``RateLimitedError`` (``LoginLimitedError`` and
+      ``RefreshCooldownError`` included): :func:`raise_cloud_issue`, which leaves
+      the cooldown alone.
+    - Any other ``CloudError``: logged at DEBUG by type only. The station's own
+      ``ConnectionChanged`` already drives its availability.
+
+    All but the first go through :func:`route_cloud_error`. Nothing here logs in or
+    calls the cloud. The library emits each error type once until a cloud call
+    succeeds, so a problem cannot flood the registry.
+    """
+    if isinstance(problem.error, CipherUnavailableError) and problem.station_sn:
+        raise_cipher_unavailable_issue(hass, entry, problem.station_sn, problem.error.cipher_id)
+        return
+    if isinstance(problem.error, CipherKeyMissingError) and problem.station_sn:
+        raise_cipher_key_missing_issue(hass, entry, problem.station_sn, problem.error.cipher_id)
+        return
+    route_cloud_error(hass, entry, problem.error)
+
+
+def route_cloud_error(hass: HomeAssistant, entry: ConfigEntry[Any], err: EufySecurityError) -> None:
+    """One cloud failure routed to reauth or a repair issue; see :func:`route_cloud_problem`.
+
+    ``AuthenticationError`` starts the reauth flow when available,
+    ``SessionReplacedError`` and ``RateLimitedError`` go to :func:`raise_cloud_issue`,
+    and anything else is logged at DEBUG by type only. Nothing here signs in.
+
+    ``KeyExchangeRefusedError`` is one of the "anything else": per the library guide,
+    carry on from the cache and retry on the next interval (the library re-keys at
+    each attempt); no login helps. No issue: a persistent refusal has no measured
+    threshold to raise one at.
+    """
+    if isinstance(err, AuthenticationError):
+        entry.async_start_reauth_if_available(hass)
+    elif isinstance(err, (SessionReplacedError, RateLimitedError)):
+        raise_cloud_issue(hass, entry, err)
+    else:
+        _LOGGER.debug("background eufy cloud call failed: %s", type(err).__name__)
+
+
+def device_list_refresh_failed(
+    hass: HomeAssistant, entry: ConfigEntry[Any], err: EufySecurityError
+) -> HomeAssistantError:
+    """A "Refresh device list" press whose cloud fetch raised; never retried.
+
+    The error is routed first through :func:`route_cloud_error` (reauth, or the
+    account's repair issue). The returned error has no placeholder and no library
+    text. An unreachable cloud does not raise: the library falls back to the cached
+    list, so such a press changes nothing.
+    """
+    route_cloud_error(hass, entry, err)
+    return HomeAssistantError(
+        translation_domain=DOMAIN, translation_key=EXC_DEVICE_LIST_REFRESH_FAILED
+    )
+
+
+def capture_in_progress() -> HomeAssistantError:
+    """A capture press while the library holds the camera for another capture.
+
+    Raised before anything is sent. The busy rule is the library's
+    (``DeviceBusyError``, one capture per camera); the integration only translates
+    it, as a toast rather than an ``UpdateFailed``, so no entity goes unavailable.
+    Never the library's text.
+    """
+    return HomeAssistantError(translation_domain=DOMAIN, translation_key=EXC_CAPTURE_IN_PROGRESS)
+
+
+def preset_not_set(index: int) -> ServiceValidationError:
+    """A preset capture for a slot the last read showed unset; nothing was sent.
+
+    The library would refuse it too (``UnsupportedError`` before sending); asking
+    first keeps the toast synchronous. The placeholder is the slot index only.
+    """
+    return ServiceValidationError(
+        translation_domain=DOMAIN,
+        translation_key=EXC_PRESET_NOT_SET,
+        translation_placeholders={"index": str(index)},
+    )
+
+
+def presets_unsupported() -> ServiceValidationError:
+    """A preset action on a camera whose model has no presets; nothing sent."""
+    return ServiceValidationError(
+        translation_domain=DOMAIN, translation_key=EXC_PRESETS_UNSUPPORTED
+    )
+
+
+def preset_image_unsupported() -> ServiceValidationError:
+    """A preset capture on a camera that cannot take a preset picture; nothing sent."""
+    return ServiceValidationError(
+        translation_domain=DOMAIN, translation_key=EXC_PRESET_IMAGE_UNSUPPORTED
+    )
+
+
+def default_preset_needs_confirmation() -> HomeAssistantError:
+    """A default-preset write the camera refused with -502, asking to confirm; not changed.
+
+    The app answers that question with a dialog; nothing here answers it for the user.
+    """
+    return HomeAssistantError(
+        translation_domain=DOMAIN, translation_key=EXC_DEFAULT_PRESET_NEEDS_CONFIRMATION
+    )
+
+
+def pan_tilt_not_applied() -> HomeAssistantError:
+    """A pan/tilt step the camera refused (``CommandError``); it did not move."""
+    return HomeAssistantError(translation_domain=DOMAIN, translation_key=EXC_PAN_TILT_NOT_APPLIED)
+
+
+def pan_tilt_unsupported() -> ServiceValidationError:
+    """A pan/tilt, preset or zoom action on a camera whose model cannot pan/tilt; nothing sent."""
+    return ServiceValidationError(
+        translation_domain=DOMAIN, translation_key=EXC_PAN_TILT_UNSUPPORTED
+    )
+
+
+def zoom_unsupported() -> ServiceValidationError:
+    """The zoom action on a pan/tilt camera without zoom or a live stream; nothing sent."""
+    return ServiceValidationError(translation_domain=DOMAIN, translation_key=EXC_ZOOM_UNSUPPORTED)
+
+
+def ptz_command_not_handled() -> HomeAssistantError:
+    """A camera command the station refused as one it does not handle (receipt -108).
+
+    The station sent it on its way and answered code -108; nothing changed on the
+    camera, and repeating it changes nothing either.
+    """
+    return HomeAssistantError(
+        translation_domain=DOMAIN, translation_key=EXC_PTZ_COMMAND_NOT_HANDLED
+    )
+
+
+def zoom_needs_single_view() -> HomeAssistantError:
+    """A zoom the library refused because the camera is in dual view; nothing sent."""
+    return HomeAssistantError(translation_domain=DOMAIN, translation_key=EXC_ZOOM_NEEDS_SINGLE_VIEW)
+
+
+def presets_full(slots: int) -> HomeAssistantError:
+    """A save into a camera that already stores ``slots`` presets; delete one first."""
+    return HomeAssistantError(
+        translation_domain=DOMAIN,
+        translation_key=EXC_PRESETS_FULL,
+        translation_placeholders={"slots": str(slots)},
+    )
+
+
+def preset_not_saved() -> HomeAssistantError:
+    """A save the camera took or refused without the read-back showing the slot stored."""
+    return HomeAssistantError(translation_domain=DOMAIN, translation_key=EXC_PRESET_NOT_SAVED)
+
+
+def preset_saved_not_default() -> HomeAssistantError:
+    """A save with make_default whose store took but whose default write did not."""
+    return HomeAssistantError(
+        translation_domain=DOMAIN, translation_key=EXC_PRESET_SAVED_NOT_DEFAULT
+    )
+
+
+def preset_not_deleted(index: int) -> HomeAssistantError:
+    """A delete the camera took or refused while the read-back still shows slot ``index``."""
+    return HomeAssistantError(
+        translation_domain=DOMAIN,
+        translation_key=EXC_PRESET_NOT_DELETED,
+        translation_placeholders={"index": str(index)},
+    )
+
+
+def preset_slot_unknown(index: int) -> ServiceValidationError:
+    """A save or delete naming a slot the camera does not have; nothing sent."""
+    return ServiceValidationError(
+        translation_domain=DOMAIN,
+        translation_key=EXC_PRESET_SLOT_UNKNOWN,
+        translation_placeholders={"index": str(index)},
+    )
+
+
+def preset_save_unsupported() -> ServiceValidationError:
+    """A save on a camera whose model cannot store a preset; nothing sent."""
+    return ServiceValidationError(
+        translation_domain=DOMAIN, translation_key=EXC_PRESET_SAVE_UNSUPPORTED
+    )
+
+
+_PTZ_ACTION_KEYS: Final[Mapping[str, str]] = {
+    PtzAction.STORE: EXC_PRESET_SAVE_UNSUPPORTED,
+    PtzAction.DELETE: EXC_PRESET_DELETE_UNSUPPORTED,
+    PtzAction.SET_DEFAULT: EXC_PRESET_DEFAULT_UNSUPPORTED,
+}
+
+
+def ptz_action_unsupported(err: PtzActionUnsupportedError) -> ServiceValidationError:
+    """A preset edit the camera's model lacks behind its station (``err.action``); nothing
+    sent. Any other action reads as a camera without presets."""
+    return ServiceValidationError(
+        translation_domain=DOMAIN,
+        translation_key=_PTZ_ACTION_KEYS.get(err.action, EXC_PRESETS_UNSUPPORTED),
+    )
+
+
+def preset_image_invalid(max_mb: int) -> ServiceValidationError:
+    """A preset picture that is no JPEG or larger than ``max_mb`` MB; nothing stored."""
+    return ServiceValidationError(
+        translation_domain=DOMAIN,
+        translation_key=EXC_PRESET_IMAGE_INVALID,
+        translation_placeholders={"max_mb": str(max_mb)},
+    )
+
+
+def recording_in_progress() -> ServiceValidationError:
+    """A record action while the camera's last one still runs; nothing was started."""
+    return ServiceValidationError(
+        translation_domain=DOMAIN, translation_key=EXC_RECORDING_IN_PROGRESS
+    )
+
+
+def recording_not_running() -> ServiceValidationError:
+    """A stop_recording action while the camera records no clip; nothing changed."""
+    return ServiceValidationError(
+        translation_domain=DOMAIN, translation_key=EXC_RECORDING_NOT_RUNNING
+    )
+
+
+def recording_stopped_empty() -> HomeAssistantError:
+    """A clip stopped before the camera sent its first picture; nothing was saved."""
+    return HomeAssistantError(
+        translation_domain=DOMAIN, translation_key=EXC_RECORDING_STOPPED_EMPTY
+    )
+
+
+def recording_needs_history() -> ServiceValidationError:
+    """A record action with the event history off: a clip has nowhere to be stored."""
+    return ServiceValidationError(
+        translation_domain=DOMAIN, translation_key=EXC_RECORDING_NEEDS_HISTORY
+    )
+
+
+def recording_unsupported() -> ServiceValidationError:
+    """A record action on a camera whose model has no live stream; nothing was opened."""
+    return ServiceValidationError(
+        translation_domain=DOMAIN, translation_key=EXC_RECORDING_UNSUPPORTED
+    )
+
+
+def recording_failed_to_capture(
+    err: EufySecurityError, *, target: str = "", station_name: str = ""
+) -> HomeAssistantError:
+    """A live capture the camera did not deliver, as a translated error.
+
+    Past the sessions per HomeBase (``LiveStreamLimitError``) names the live-stream
+    limit; a station that refused this account (``AccountRejectedError``, -104) gives
+    ``account_rejected`` naming ``target`` (as :func:`station_named_target` names it)
+    and ``station_name``; any other library error
+    (``CameraWakeError``, ``DeviceTimeoutError``, ...) is the camera being unavailable.
+    Never the library's text.
+    """
+    if isinstance(err, AccountRejectedError):
+        return HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key=EXC_ACCOUNT_REJECTED,
+            translation_placeholders={"target": target, "station": station_name},
+        )
+    if isinstance(err, LiveStreamLimitError):
+        return HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key=EXC_LIVE_STREAM_LIMIT,
+            translation_placeholders={"limit": str(err.limit)},
+        )
+    return HomeAssistantError(translation_domain=DOMAIN, translation_key=EXC_CAMERA_UNAVAILABLE)
+
+
+def recording_failed() -> HomeAssistantError:
+    """A clip the camera delivered that could not be stored (ffmpeg or the media folder)."""
+    return HomeAssistantError(translation_domain=DOMAIN, translation_key=EXC_RECORDING_FAILED)
+
+
+def credentials_refreshed_issue_id(entry_id: str, device_id: str) -> str:
+    """A station's credentials-refreshed notice, by its device-registry id."""
+    return f"{ISSUE_CREDENTIALS_REFRESHED}_{entry_id}_{device_id}"
+
+
+def station_label(device: dr.BaseDeviceEntry) -> str:
+    """How repair text names a station: the name the user gave it, else its own name."""
+    return device.name_by_user or device.name or ""
+
+
+def station_display_name(coordinator: StationCoordinator) -> str:
+    """How an error names the coordinator's station: as :func:`station_label` names its
+    registered device, else by the station's eufy name."""
+    device = _station_device(coordinator.hass, coordinator.config_entry, coordinator.station.serial)
+    return station_label(device) if device is not None else coordinator.station.name
+
+
+def device_display_name(coordinator: StationCoordinator, device_sn: str | None) -> str:
+    """How an error names a device paired to the coordinator's station: as
+    :func:`station_label` names its registered device, else by its eufy name; empty for
+    the station itself (``None`` or the station's serial) and for a device with neither."""
+    station = coordinator.station
+    if device_sn is None or device_sn == station.serial:
+        return ""
+    device = _station_device(coordinator.hass, coordinator.config_entry, device_sn)
+    if device is not None and (label := station_label(device)):
+        return label
+    return next((d.name for d in station.devices if d.device_sn == device_sn), "")
+
+
+def station_named_target(
+    coordinator: StationCoordinator, device_sn: str | None, target: str
+) -> str:
+    """How a message that names the station names what a request was for: ``target`` (an
+    entity's own name, or an action's) after the device's name
+    (:func:`device_display_name`), as Home Assistant names the entity; ``target`` alone
+    for the station's own and for a device without a name, so no name shows twice."""
+    device = device_display_name(coordinator, device_sn)
+    return f"{device} {target}" if device else target
+
+
+def _station_device(
+    hass: HomeAssistant, entry: ConfigEntry[Any], serial: str
+) -> dr.DeviceEntry | None:
+    """The registered device of a station or a paired device, by its serial; a station's
+    id, never the serial, keys its issues.
+
+    Scoped to the entry: the device registry does not treat identifiers as unique
+    across config entries.
+    """
+    return dr.async_get(hass).async_get_device_by_identifier((DOMAIN, serial), entry.entry_id)
+
+
+def raise_key_rejected_issue(hass: HomeAssistant, entry: ConfigEntry[Any], serial: str) -> None:
+    """One fixable issue for a station that rejects even its re-fetched key.
+
+    The library fetches a rejected key again at most once and then latches, so no
+    further cloud call follows by itself; the issue's fix is the user's way to allow
+    one more fetch. The issue id is per device, so raising it again for the same
+    station changes nothing.
+    """
+    device = _station_device(hass, entry, serial)
+    if device is None:
+        _LOGGER.debug(
+            "HomeBase %s has no registered device; no key-rejected issue", redact_serial(serial)
+        )
+        return
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        key_rejected_issue_id(entry.entry_id, device.id),
+        data={"entry_id": entry.entry_id, "device_id": device.id},
+        is_fixable=True,
+        severity=ir.IssueSeverity.ERROR,
+        translation_key=ISSUE_KEY_REJECTED,
+        translation_placeholders={"station": station_label(device)},
+    )
+
+
+def key_unusable_issue_id(entry_id: str, device_id: str) -> str:
+    """A station's key-unusable issue, by its device-registry id, never its serial."""
+    return f"{ISSUE_KEY_UNUSABLE}_{entry_id}_{device_id}"
+
+
+def raise_key_unusable_issue(hass: HomeAssistant, entry: ConfigEntry[Any], serial: str) -> None:
+    """One issue for a station eufy serves no usable key for (``CipherUnusableError``).
+
+    eufy serves no key for the station's connection method, and the same on every
+    fetch, so the library fetches nothing again and no fix flow is offered. Not fixable and not
+    persistent; the id is per device. Cleared when the station connects, and with
+    every setup attempt, which decides afresh. A "fetched the key again" notice of the
+    station goes: that fetch brought no usable key.
+    """
+    device = _station_device(hass, entry, serial)
+    if device is None:
+        _LOGGER.debug(
+            "Station %s has no registered device; no key-unusable issue", redact_serial(serial)
+        )
+        return
+    ir.async_delete_issue(hass, DOMAIN, credentials_refreshed_issue_id(entry.entry_id, device.id))
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        key_unusable_issue_id(entry.entry_id, device.id),
+        is_fixable=False,
+        is_persistent=False,
+        severity=ir.IssueSeverity.ERROR,
+        translation_key=ISSUE_KEY_UNUSABLE,
+        translation_placeholders={"station": station_label(device)},
+    )
+
+
+def raise_key_rejected_issues(
+    hass: HomeAssistant,
+    entry: ConfigEntry[Any],
+    stations: Iterable[Station],
+    start_errors: Mapping[str, EufySecurityError],
+) -> None:
+    """The key-rejected or key-unusable issue for every station either source names.
+
+    A station's key error can be in the ``async_start`` result, or only in
+    ``Station.last_error``: a station that started but whose first refresh failed
+    on its key is absent from the start result. Every station is checked, and a
+    station named by both sources still has one issue.
+    """
+    for station in stations:
+        errs = (start_errors.get(station.serial), station.last_error)
+        if any(isinstance(err, KeyRejectedError) for err in errs):
+            raise_key_rejected_issue(hass, entry, station.serial)
+        elif any(isinstance(err, CipherUnusableError) for err in errs):
+            raise_key_unusable_issue(hass, entry, station.serial)
+
+
+def clear_station_issues(hass: HomeAssistant, entry: ConfigEntry[Any], serial: str) -> None:
+    """The station is connected: its key is accepted, so its key issues go.
+
+    The key-rejected, key-unusable, cipher-unavailable and cipher-key-missing issues are
+    deleted. The
+    credentials-refreshed notice stays: it is emitted about a second before the
+    reconnect it enables, so clearing it here would delete it unseen.
+    """
+    device = _station_device(hass, entry, serial)
+    if device is not None:
+        ir.async_delete_issue(hass, DOMAIN, key_rejected_issue_id(entry.entry_id, device.id))
+        ir.async_delete_issue(hass, DOMAIN, key_unusable_issue_id(entry.entry_id, device.id))
+        ir.async_delete_issue(hass, DOMAIN, cipher_unavailable_issue_id(entry.entry_id, device.id))
+        ir.async_delete_issue(hass, DOMAIN, cipher_key_missing_issue_id(entry.entry_id, device.id))
+
+
+def cipher_unavailable_issue_id(entry_id: str, device_id: str) -> str:
+    """A station's cipher-unavailable issue, by its device-registry id."""
+    return f"{ISSUE_CIPHER_UNAVAILABLE}_{entry_id}_{device_id}"
+
+
+def raise_cipher_unavailable_issue(
+    hass: HomeAssistant, entry: ConfigEntry[Any], serial: str, cipher_id: int
+) -> None:
+    """One issue for a station whose key the eufy cloud does not hold under its owner.
+
+    ``CipherUnavailableError``: the cloud answered with no key for the cipher the
+    station named. Retrying does not change that answer, and the library asks again
+    at most once an hour per client, so no fix flow is offered: the share or the
+    station's binding needs the owner. Not fixable and not persistent; the id is per
+    device, so a repeat changes nothing. Cleared when the station connects, and with
+    the entry's unload, since a reload asks the cloud once more.
+    """
+    device = _station_device(hass, entry, serial)
+    if device is None:
+        _LOGGER.debug(
+            "Station %s has no registered device; no cipher-unavailable issue",
+            redact_serial(serial),
+        )
+        return
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        cipher_unavailable_issue_id(entry.entry_id, device.id),
+        is_fixable=False,
+        is_persistent=False,
+        severity=ir.IssueSeverity.ERROR,
+        translation_key=ISSUE_CIPHER_UNAVAILABLE,
+        translation_placeholders={"station": station_label(device), "cipher": str(cipher_id)},
+    )
+
+
+def cipher_key_missing_issue_id(entry_id: str, device_id: str) -> str:
+    """A station's cipher-key-missing issue, by its device-registry id."""
+    return f"{ISSUE_CIPHER_KEY_MISSING}_{entry_id}_{device_id}"
+
+
+def raise_cipher_key_missing_issue(
+    hass: HomeAssistant, entry: ConfigEntry[Any], serial: str, cipher_id: int
+) -> None:
+    """One issue for a station whose cipher the eufy cloud answers for without a key.
+
+    ``CipherKeyMissingError``: records for the cipher the station named, none holding a
+    key. As :func:`raise_cipher_unavailable_issue`: not fixable, not persistent, one per
+    device, cleared when the station connects and with the entry's unload.
+    """
+    device = _station_device(hass, entry, serial)
+    if device is None:
+        _LOGGER.debug(
+            "Station %s has no registered device; no cipher-key-missing issue",
+            redact_serial(serial),
+        )
+        return
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        cipher_key_missing_issue_id(entry.entry_id, device.id),
+        is_fixable=False,
+        is_persistent=False,
+        severity=ir.IssueSeverity.ERROR,
+        translation_key=ISSUE_CIPHER_KEY_MISSING,
+        translation_placeholders={"station": station_label(device), "cipher": str(cipher_id)},
+    )
+
+
+def raise_cipher_unavailable_issue_from(
+    hass: HomeAssistant, entry: ConfigEntry[Any], station: Station
+) -> None:
+    """The cipher-unavailable or cipher-key-missing issue for ``station`` when its last
+    error is one.
+
+    For ``ConnectionChanged(CREDENTIALS_UNAVAILABLE)``, which the library emits for
+    every station on each failed attempt (setup's first start included) and which
+    carries no error. ``CloudProblem`` carries the error once per error type per
+    client, so a second station failing the same way is found only here.
+    """
+    err = station.last_error
+    if isinstance(err, CipherUnavailableError):
+        raise_cipher_unavailable_issue(hass, entry, station.serial, err.cipher_id)
+    elif isinstance(err, CipherKeyMissingError):
+        raise_cipher_key_missing_issue(hass, entry, station.serial, err.cipher_id)
+
+
+def raise_credentials_refreshed_notice(
+    hass: HomeAssistant, entry: ConfigEntry[Any], event: CredentialsRefreshed
+) -> None:
+    """A persistent notice that a station's key or owner id was fetched again.
+
+    Every automatic fetch leaves a record, and says whether it cost one of the
+    account's few daily sign-ins. Not fixable: the user reads and dismisses it.
+    """
+    device = _station_device(hass, entry, event.station_sn)
+    if device is None:
+        _LOGGER.debug(
+            "HomeBase %s has no registered device; no credentials notice",
+            redact_serial(event.station_sn),
+        )
+        return
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        credentials_refreshed_issue_id(entry.entry_id, device.id),
+        is_fixable=False,
+        is_persistent=True,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key=(
+            ISSUE_CREDENTIALS_REFRESHED_LOGIN if event.login else ISSUE_CREDENTIALS_REFRESHED
+        ),
+        translation_placeholders={"station": station_label(device)},
+    )
+
+
+def account_id_mismatch_issue_id(entry_id: str, device_id: str) -> str:
+    """A station's account-id-mismatch issue, by its device-registry id."""
+    return f"{ISSUE_ACCOUNT_ID_MISMATCH}_{entry_id}_{device_id}"
+
+
+def raise_account_mismatch_issue(hass: HomeAssistant, entry: ConfigEntry[Any], serial: str) -> None:
+    """One issue for a station that stamps its records with another owner account.
+
+    Such a station silently drops a command carrying an account id it does not
+    recognise, so arming can seem to work and do nothing: an ERROR. The library's
+    ``AccountMismatch`` carries neither id, and the issue has no data and only the
+    station's name as a placeholder. Nothing is adopted or changed; the issue asks the
+    user to check which account serves the station.
+
+    Not fixable and not persistent. The id is per device, so the library's next emit
+    (at most once per connection) changes nothing, and a reconnect does not clear it;
+    unloading the entry deletes it, so a reload decides afresh.
+    """
+    device = _station_device(hass, entry, serial)
+    if device is None:
+        _LOGGER.debug(
+            "HomeBase %s has no registered device; no account mismatch issue",
+            redact_serial(serial),
+        )
+        return
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        account_id_mismatch_issue_id(entry.entry_id, device.id),
+        is_fixable=False,
+        is_persistent=False,
+        severity=ir.IssueSeverity.ERROR,
+        translation_key=ISSUE_ACCOUNT_ID_MISMATCH,
+        translation_placeholders={"station": station_label(device)},
+    )
+
+
+def delete_reload_scoped_issues(hass: HomeAssistant, entry: ConfigEntry[Any]) -> None:
+    """Delete the entry's account-id-mismatch, cipher-unavailable, cipher-key-missing,
+    key-unusable, no-devices, pending-invitations, login-limited, push-needed,
+    mode-holds-detections and skipped-device issues.
+
+    Unload, the start of every setup attempt and entry removal call it, so an issue
+    raised by an attempt that then failed (and so was never unloaded) does not
+    outlive it. Found by the entry's issue id prefixes in the issue registry rather
+    than through the device registry, whose rows can already be gone at removal. A
+    later setup then decides afresh from the stations' own stamps and keys and the
+    cached device list. Logs nothing.
+    """
+    prefixes = (
+        account_id_mismatch_issue_id(entry.entry_id, ""),
+        cipher_unavailable_issue_id(entry.entry_id, ""),
+        cipher_key_missing_issue_id(entry.entry_id, ""),
+        key_unusable_issue_id(entry.entry_id, ""),
+        no_devices_issue_id(entry.entry_id),
+        pending_invites_issue_id(entry.entry_id),
+        login_limited_issue_id(entry.entry_id),
+        push_needed_issue_id(entry.entry_id),
+        mode_holds_detections_issue_prefix(entry.entry_id),
+        *(skipped_devices_issue_id(entry.entry_id, key) for key in _SKIP_ISSUES.values()),
+    )
+    cancel_login_limited_expiry(hass, entry.entry_id)
+    stale = [
+        issue_id
+        for domain, issue_id in ir.async_get(hass).issues
+        if domain == DOMAIN and issue_id.startswith(prefixes)
+    ]
+    for issue_id in stale:
+        ir.async_delete_issue(hass, DOMAIN, issue_id)
+
+
+def no_devices_issue_id(entry_id: str) -> str:
+    """The account's no-devices issue: one per entry."""
+    return f"{ISSUE_NO_DEVICES}_{entry_id}"
+
+
+def sync_no_devices_issue(
+    hass: HomeAssistant, entry: ConfigEntry[Any], regions: Mapping[str, RegionStatus]
+) -> None:
+    """Show the account's no-devices issue while every cloud region is suspended.
+
+    A region is suspended when its last device list was empty; the library asks it
+    again only on a fetch with every region (the entry's region option). Non-fixable:
+    the remedy is the option and a device-list refresh. No region listed yet (an
+    empty mapping) withdraws the issue.
+    """
+    issue_id = no_devices_issue_id(entry.entry_id)
+    if not regions or not all(status.suspended for status in regions.values()):
+        ir.async_delete_issue(hass, DOMAIN, issue_id)
+        return
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        issue_id,
+        is_fixable=False,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key=ISSUE_NO_DEVICES,
+        translation_placeholders={
+            "account": account_label(entry),
+            "regions": ", ".join(sorted(regions)),
+        },
+    )
+
+
+# The skip reasons of the library's ``SkippedDevice`` that get an issue, and its key.
+# None for ``no_did`` (no station, paired to none: another eufy product, no fault) or
+# ``orphan`` (a skipped station's issue says its paired devices are left out with it;
+# one paired to an unlisted station shows in diagnostics only).
+_SKIP_ISSUES: Final[Mapping[str, str]] = {
+    "bad_did": ISSUE_STATION_P2P_ID_UNSUPPORTED,
+    "bad_serial": ISSUE_DEVICE_SERIAL_UNSUPPORTED,
+    "webrtc_only": ISSUE_STATION_WEBRTC_ONLY,
+}
+
+
+def skipped_devices_issue_id(entry_id: str, key: str) -> str:
+    """The account's issue of translation key ``key`` for skipped devices: one per entry."""
+    return f"{key}_{entry_id}"
+
+
+def sync_skipped_devices_issues(
+    hass: HomeAssistant, entry: ConfigEntry[Any], skipped: Iterable[SkippedDevice]
+) -> None:
+    """Show one issue per skip reason of :data:`_SKIP_ISSUES` the device list has; withdraw
+    the others.
+
+    Non-fixable: nothing in Home Assistant or the eufy app makes local connections
+    accept such a device. The placeholders are the account's label and the devices'
+    serials as the library redacts them (model prefix and last four characters).
+    """
+    skipped = tuple(skipped)
+    for reason, key in _SKIP_ISSUES.items():
+        issue_id = skipped_devices_issue_id(entry.entry_id, key)
+        labels = [device.device_sn_redacted for device in skipped if device.reason == reason]
+        if not labels:
+            ir.async_delete_issue(hass, DOMAIN, issue_id)
+            continue
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            issue_id,
+            is_fixable=False,
+            is_persistent=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=key,
+            translation_placeholders={
+                "account": account_label(entry),
+                "devices": ", ".join(labels),
+            },
+        )
+
+
+def pending_invites_issue_id(entry_id: str) -> str:
+    """The account's pending-invitations issue: one per entry."""
+    return f"{ISSUE_PENDING_INVITES}_{entry_id}"
+
+
+def invite_text(invite: CloudInvite) -> str:
+    """One invitation as the repair names it: the home, or the shared device's product
+    name as the device page shows it (its product code when the library has none)."""
+    if invite.kind == "house":
+        shared = f"“{invite.house_name}”"
+    else:
+        shared = product_name(invite.device_sn or "", invite.product_code or None) or (
+            invite.product_code or ""
+        )
+    return f"{shared} from {invite.inviter}" if invite.inviter else shared
+
+
+def invites_text(invites: Iterable[CloudInvite]) -> str:
+    """The invitations as the repair lists them, ``; ``-separated."""
+    return "; ".join(invite_text(invite) for invite in invites)
+
+
+def invite_choice_label(invite: CloudInvite, others: Iterable[CloudInvite] = ()) -> str:
+    """One invitation as the repair's form names it: :func:`invite_text`, plus the
+    device's redacted serial when another of ``others`` reads the same."""
+    text = invite_text(invite)
+    same = any(other is not invite and invite_text(other) == text for other in others)
+    if same and invite.kind == "device" and invite.device_sn:
+        return f"{text} ({redact_serial(invite.device_sn)})"
+    return text
+
+
+_MARKDOWN_SPECIAL: Final = re.compile(r"([\\`*_~\[\]<>])")
+# A block marker at the start: a heading, a list item or a rule.
+_MARKDOWN_LEADING: Final = re.compile(r"^([#+\-])")
+_MARKDOWN_ORDERED: Final = re.compile(r"^(\d+)([.)])")
+
+
+def markdown_literal(text: str) -> str:
+    """``text`` stripped and escaped for a placeholder of a markdown-rendered repair
+    description, so a redacted ``***``, an ``_`` or a leading ``#`` or ``1.`` in a
+    name shows as written."""
+    escaped = _MARKDOWN_SPECIAL.sub(r"\\\1", text.strip())
+    escaped = _MARKDOWN_LEADING.sub(r"\\\1", escaped)
+    return _MARKDOWN_ORDERED.sub(r"\1\\\2", escaped)
+
+
+def markdown_list(items: Iterable[str]) -> str:
+    """``items`` as a markdown list for a repair description placeholder, one escaped
+    ``- item`` line each."""
+    return "\n".join(f"- {markdown_literal(item)}" for item in items)
+
+
+def sync_pending_invites_issue(
+    hass: HomeAssistant, entry: ConfigEntry[Any], invites: Sequence[CloudInvite] | None
+) -> None:
+    """Show the invitations the account has not accepted; withdraw the issue when none.
+
+    ``None`` (the invitations could not be read) leaves the issue as it is. Fixable:
+    the fix accepts an invitation, or asks every login scope again after the user
+    accepted in the eufy app (``repairs.PendingInvitesFix``). The ``invites``
+    placeholder names what the issue was raised for (the text shows only the
+    account; the fix reads the invitations afresh). Not persistent, so the home names
+    and inviters it holds are never stored or put in a diagnostics download.
+    """
+    if invites is None:
+        return
+    issue_id = pending_invites_issue_id(entry.entry_id)
+    if not invites:
+        ir.async_delete_issue(hass, DOMAIN, issue_id)
+        return
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        issue_id,
+        data={"entry_id": entry.entry_id},
+        is_fixable=True,
+        is_persistent=False,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key=ISSUE_PENDING_INVITES,
+        translation_placeholders={
+            "account": account_label(entry),
+            "invites": invites_text(invites),
+        },
+    )
+
+
+def push_not_running_issue_id(entry_id: str) -> str:
+    """The account's push-not-running issue: one per entry."""
+    return f"{ISSUE_PUSH_NOT_RUNNING}_{entry_id}"
+
+
+def sync_push_issue(hass: HomeAssistant, entry: ConfigEntry[Any], *, running: bool) -> None:
+    """Show the account's push-not-running issue while push is not listening.
+
+    Non-fixable: the library retries by itself, and ``running`` True withdraws it. The
+    only placeholder is the account's label. The failure itself is never shown: a
+    cloud failure behind it is the account's own ``CloudProblem`` route, and the
+    library's text is not passed on.
+    """
+    issue_id = push_not_running_issue_id(entry.entry_id)
+    if running:
+        ir.async_delete_issue(hass, DOMAIN, issue_id)
+        return
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        issue_id,
+        is_fixable=False,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key=ISSUE_PUSH_NOT_RUNNING,
+        translation_placeholders={"account": account_label(entry)},
+    )
+
+
+def push_needed_issue_id(entry_id: str) -> str:
+    """The account's push-needed issue: one per entry."""
+    return f"{ISSUE_PUSH_NEEDED}_{entry_id}"
+
+
+def sync_push_needed_issue(
+    hass: HomeAssistant,
+    entry: ConfigEntry[Any],
+    stations: Iterable[Station],
+    *,
+    cloud_push: bool,
+) -> None:
+    """Name the served stations whose detections need cloud push while it is off.
+
+    A station is named when one of its devices with detection entities (a standalone
+    camera: itself) is not ``Support.VERIFIED`` in ``Station.local_detections_for``: its
+    detections arrive only through cloud push (library guide). Fixable: the fix switches
+    the option on. Not persistent; the placeholders are the account's label and the
+    stations' device names. The library's reason text is logged at debug, never shown.
+    """
+    issue_id = push_needed_issue_id(entry.entry_id)
+    needing: list[str] = []
+    if not cloud_push:
+        for station in stations:
+            unverified = False
+            for serial, kind in detections.paired_device_kinds(station).items():
+                if not detections.has_detection_entities(kind):
+                    continue
+                evidence = station.local_detections_for(serial)
+                if evidence.support is Support.VERIFIED:
+                    continue
+                unverified = True
+                _LOGGER.debug(
+                    "Detections of %s on %s need cloud push: %s",
+                    redact_serial(serial),
+                    redact_serial(station.serial),
+                    evidence.source,
+                )
+            if not unverified:
+                continue
+            device = _station_device(hass, entry, station.serial)
+            label = station_label(device) if device is not None else ""
+            needing.append(label or redact_serial(station.serial))
+    if not needing:
+        ir.async_delete_issue(hass, DOMAIN, issue_id)
+        return
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        issue_id,
+        data={"entry_id": entry.entry_id},
+        is_fixable=True,
+        is_persistent=False,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key=ISSUE_PUSH_NEEDED,
+        translation_placeholders={
+            "account": account_label(entry),
+            "stations": ", ".join(sorted(needing)),
+        },
+    )
+
+
+def lan_reply_blocked_issue_id(entry_id: str) -> str:
+    """The account's LAN-reply-blocked issue: one per entry."""
+    return f"{ISSUE_LAN_REPLY_BLOCKED}_{entry_id}"
+
+
+def sync_lan_reply_blocked_issue(
+    hass: HomeAssistant, entry: ConfigEntry[Any], stations: Iterable[Station]
+) -> None:
+    """Name the served stations on Home Assistant's own network that connect only through
+    eufy's servers.
+
+    A station is named while its ``lan_path`` warns ``PathWarning.LAN_REPLY_BLOCKED``: it
+    is on one of this host's networks, but its last link (or the record kept from the last
+    run) needed a punch through eufy's servers because its LAN reply did not arrive
+    (library guide). One markdown list line per station: the address a firewall rule
+    needs, then the device name.
+    Not fixable, not persistent. With none named the issue is withdrawn, except an ignored
+    one, so an ignore lasts until the entry is removed (:func:`delete_lan_reply_blocked_issue`).
+    """
+    issue_id = lan_reply_blocked_issue_id(entry.entry_id)
+    blocked: list[tuple[tuple[bool, int, str], str]] = []
+    for station in stations:
+        path = station.lan_path
+        if PathWarning.LAN_REPLY_BLOCKED not in path.warnings:
+            continue
+        device = _station_device(hass, entry, station.serial)
+        label = (station_label(device) if device is not None else "") or redact_serial(
+            station.serial
+        )
+        address = path.station_ip
+        shown = markdown_literal(label)
+        if address:
+            blocked.append(((False, int(ip_address(address)), label), f"- {address} ({shown})"))
+        else:
+            blocked.append(((True, 0, label), f"- {shown}"))
+    if not blocked:
+        issue = ir.async_get(hass).async_get_issue(DOMAIN, issue_id)
+        if issue is None or issue.dismissed_version is None:
+            ir.async_delete_issue(hass, DOMAIN, issue_id)
+        return
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        issue_id,
+        is_fixable=False,
+        is_persistent=False,
+        severity=ir.IssueSeverity.WARNING,
+        # Not persistent also keeps the addresses out of the issue store and diagnostics.
+        translation_key=ISSUE_LAN_REPLY_BLOCKED,
+        translation_placeholders={
+            "account": account_label(entry),
+            # addresses in numeric order, stations without one last
+            "stations": "\n".join(line for _, line in sorted(blocked)),
+        },
+        learn_more_url=FIREWALL_DOCS_URL,
+    )
+
+
+def delete_lan_reply_blocked_issue(hass: HomeAssistant, entry: ConfigEntry[Any]) -> None:
+    """Delete the entry's LAN-reply-blocked issue, ignored or not."""
+    ir.async_delete_issue(hass, DOMAIN, lan_reply_blocked_issue_id(entry.entry_id))
+
+
+def variant_reset_issue_id(entry_id: str) -> str:
+    """The account's setting-version reset issue: one per entry."""
+    return f"{ISSUE_VARIANT_RESET}_{entry_id}"
+
+
+def sync_variant_reset_issue(
+    hass: HomeAssistant,
+    entry: ConfigEntry[Any],
+    *,
+    disable: int,
+    enable: int,
+    devices: Sequence[str],
+    settled: bool,
+) -> None:
+    """Offer the reset of setting versions while it would disable ``disable`` controls of
+    versions the eufy app does not use; ``enable`` controls of the version in use it turns
+    on, ``devices`` names where.
+
+    Fixable, not persistent: every setup raises or deletes it, and an ignore survives a
+    restart (Home Assistant keeps it with the issue id). At 0 it is deleted, except an
+    ignored one while not ``settled`` (a group the library cannot decide, or a disabled
+    device): that count covers only part of the rows.
+    """
+    issue_id = variant_reset_issue_id(entry.entry_id)
+    if not disable:
+        issue = ir.async_get(hass).async_get_issue(DOMAIN, issue_id)
+        if not settled and issue is not None and issue.dismissed_version is not None:
+            return
+        ir.async_delete_issue(hass, DOMAIN, issue_id)
+        return
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        issue_id,
+        data={"entry_id": entry.entry_id},
+        is_fixable=True,
+        is_persistent=False,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key=ISSUE_VARIANT_RESET,
+        translation_placeholders={
+            "account": account_label(entry),
+            "disable": str(disable),
+            "enable": str(enable),
+            "devices": markdown_list(devices),
+        },
+    )
+
+
+def delete_variant_reset_issue(hass: HomeAssistant, entry: ConfigEntry[Any]) -> None:
+    """Delete the entry's setting-version reset issue, ignored or not."""
+    ir.async_delete_issue(hass, DOMAIN, variant_reset_issue_id(entry.entry_id))
+
+
+def mode_holds_detections_issue_prefix(entry_id: str, device_id: str = "") -> str:
+    """The prefix of a station's mode-holds-detections issue ids, by its
+    device-registry id; without one, the prefix of all of the entry's."""
+    station = f"{device_id}_" if device_id else ""
+    return f"{ISSUE_MODE_HOLDS_DETECTIONS}_{entry_id}_{station}"
+
+
+def mode_holds_detections_issue_id(entry_id: str, device_id: str, mode: GuardMode | int) -> str:
+    """A station's mode-holds-detections issue for one mode, by the station's
+    device-registry id and the mode's code: an ignore covers that mode only."""
+    return f"{mode_holds_detections_issue_prefix(entry_id, device_id)}{int(mode)}"
+
+
+def _is_disarmed(mode: GuardMode | int | None) -> bool:
+    """Whether ``mode`` is Off or Disarmed; False for None or a code GuardMode lacks."""
+    try:
+        return mode is not None and GuardMode(mode).is_disarmed
+    except ValueError:
+        return False
+
+
+def _held_back(station: Station) -> tuple[list[DetectionDeliveryReport], StationConfig | None]:
+    """The reports of ``station``'s devices with detection entities that the armed
+    mode in force holds back, in paired order, and the configuration they were read
+    with. Each report's reason is logged at debug."""
+    config = station.config
+    held: list[DetectionDeliveryReport] = []
+    for serial, kind in detections.paired_device_kinds(station).items():
+        if not detections.has_detection_entities(kind):
+            continue
+        report = station.detection_delivery(serial, config=config)
+        _LOGGER.debug(
+            "Detections of %s on %s: %s (%s)",
+            redact_serial(serial),
+            redact_serial(station.serial),
+            report.delivery.value,
+            report.reason,
+        )
+        if report.delivery is DetectionDelivery.NOT_SENT_IN_MODE and not _is_disarmed(report.mode):
+            held.append(report)
+    return held, config
+
+
+def sync_mode_holds_detections_issue(
+    hass: HomeAssistant, entry: ConfigEntry[Any], stations: Iterable[Station]
+) -> None:
+    """Name, per station, the devices whose detections the armed mode in force holds back.
+
+    A device with detection entities is named while ``Station.detection_delivery``
+    reports ``NOT_SENT_IN_MODE``: its Notification action is off in the mode in force,
+    so the station sends none of its detections (library guide § Detections held back
+    by the guard mode). Off and Disarmed name no device: a station that sends nothing
+    while disarmed is no fault. One issue per station, deleted when it names no device;
+    a warning, not fixable (the remedy is in the eufy app), not persistent, and ignorable
+    for a mode kept silent on purpose. The issue id carries the mode in force, and each
+    check deletes the station's issues of every other mode: an ignore given in one mode
+    never silences another, and is lost once its mode leaves (Home Assistant drops the
+    dismissal of a deleted issue). Placeholders: the station, the mode in force,
+    the devices, and the armed modes that send any of them in the station's order; with
+    none, the ``_nowhere`` text, which names no mode.
+
+    With the entry's ``CONF_MODE_HOLDS_DETECTIONS_REPAIR`` option off, the entry's issues of
+    every station and mode are deleted, ignored ones too, and none is raised.
+    """
+    if entry.options.get(CONF_MODE_HOLDS_DETECTIONS_REPAIR, True) is False:
+        prefix = mode_holds_detections_issue_prefix(entry.entry_id)
+        off = [
+            off_id
+            for domain, off_id in ir.async_get(hass).issues
+            if domain == DOMAIN and off_id.startswith(prefix)
+        ]
+        for off_id in off:
+            ir.async_delete_issue(hass, DOMAIN, off_id)
+        return
+    for station in stations:
+        device = _station_device(hass, entry, station.serial)
+        if device is None:
+            _LOGGER.debug(
+                "Station %s has no registered device; no mode-holds-detections issue",
+                redact_serial(station.serial),
+            )
+            continue
+        held, config = _held_back(station)
+        mode = held[0].mode if held else None
+        issue_id = (
+            None
+            if mode is None
+            else mode_holds_detections_issue_id(entry.entry_id, device.id, mode)
+        )
+        prefix = mode_holds_detections_issue_prefix(entry.entry_id, device.id)
+        stale = [
+            other
+            for domain, other in ir.async_get(hass).issues
+            if domain == DOMAIN and other.startswith(prefix) and other != issue_id
+        ]
+        for other in stale:
+            ir.async_delete_issue(hass, DOMAIN, other)
+        if issue_id is None:
+            continue
+        # NOT_SENT_IN_MODE is read from a configuration, for a known mode.
+        assert config is not None and mode is not None
+        sending = {m for report in held for m in report.sending_modes if not m.is_disarmed}
+        names = []
+        for report in held:
+            row = _station_device(hass, entry, report.device_sn)
+            label = station_label(row) if row is not None else ""
+            names.append(label or redact_serial(report.device_sn))
+        placeholders = {
+            "station": station_label(device),
+            "mode": config.mode_name(mode),
+            "devices": ", ".join(names),
+        }
+        if sending:
+            placeholders["sending_modes"] = ", ".join(
+                config.mode_name(m) for m in config.mode_tables if m in sending
+            )
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            issue_id,
+            is_fixable=False,
+            is_persistent=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=(
+                ISSUE_MODE_HOLDS_DETECTIONS if sending else ISSUE_MODE_HOLDS_DETECTIONS_NOWHERE
+            ),
+            translation_placeholders=placeholders,
+        )
