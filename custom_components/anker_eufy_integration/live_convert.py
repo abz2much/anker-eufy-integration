@@ -241,10 +241,12 @@ async def convert(
         if process.returncode is None:
             with contextlib.suppress(ProcessLookupError):
                 process.kill()
-        await process.wait()
-        # Unread output keeps the pipe open; the child is gone, so this ends at once.
+        # Read the output left in the pipe first: asyncio reports the exit only once the
+        # pipe has closed, and a full pipe that is not read never closes. The child is
+        # gone, so the read ends at its end of the pipe.
         with contextlib.suppress(OSError):
             await process.stdout.read()
+        await process.wait()
         await asyncio.wait({errors})
         if not feeder.cancelled() and (failure := feeder.exception()) is not None:
             _LOGGER.debug("Live view conversion input ended: %s", type(failure).__name__)
