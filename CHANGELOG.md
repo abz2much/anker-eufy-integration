@@ -5,6 +5,13 @@ All notable changes to this project. The project follows
 release may change entities, options or actions. From 0.1.0 on, release-please writes the
 entries from the conventional commits.
 
+## [0.8.12](https://github.com/abz2much/anker-eufy-integration/compare/v0.8.11...v0.8.12) (2026-11-29)
+
+
+### Bug Fixes
+
+* Battery only where the model has a level ([69bf428](https://github.com/abz2much/anker-eufy-integration/commit/69bf428c557a4be88d23fad76ce024b7b5b59d64))
+
 ## [0.8.11](https://github.com/abz2much/anker-eufy-integration/compare/v0.8.10...v0.8.11) (2026-11-29)
 
 
