@@ -1,10 +1,9 @@
-# Added features
+# Features
 
-These features are not in the integration this one is based on. Each one talks to the
-device over your local network. They were tested on an E340 doorbell (T8214) and two
-HomeBase 3 units (T8030), except where a section says otherwise.
-[CHANGES-FROM-UPSTREAM.md](../CHANGES-FROM-UPSTREAM.md) lists the code behind each one and
-where its protocol details came from.
+How each feature works. Everything talks to your devices over your local network, except
+the sign-in captcha and the firmware check, which go through eufy's cloud; the Arming
+event also uses eufy's push, when it arrives, to say who changed the mode. A section
+says so when a feature has not yet been tested on real hardware.
 
 ## HomeBase restart
 
@@ -155,8 +154,8 @@ starts; this does not sound an alarm.
 
 The SoloCam S340 has two more buttons. **Calibrate** re-centres the camera's pan and tilt;
 it is under Configuration on the camera's device page. **Turn 360°** turns the camera once
-round. Both are sent over the local network, as other eufy projects send them to this
-camera. They have not yet been tested on real hardware.
+round. Both are sent over the local network. They have not yet been tested on real
+hardware.
 
 ## Connected
 
@@ -181,8 +180,7 @@ sensor and keeps that sensor's entity ID and history.
 
 ## Firmware updates
 
-Each device's **Firmware update** entity now shows the version eufy offers. This is the
-one feature here that uses eufy's cloud, because only eufy knows what it has published.
+Each device's **Firmware update** entity now shows the version eufy offers. It asks eufy's cloud, because only eufy knows what it has published.
 The check runs at most once every 12 hours, and not during start-up. It is remembered
 across restarts, so a restart does not cause another check.
 
@@ -214,9 +212,9 @@ carries on in H.265 and the log says why. Changing the option ends running live 
 It runs in software, so if a converted view falls behind, choose the low CPU choice or
 lower the camera's streaming quality.
 
-The idea and the encoder settings follow the "Low-CPU H.265 live view conversion" of
-Eufy Mega Security. This was tested with ffmpeg on sample H.265 video, not yet on a
-camera.
+The converter has run live for the doorbell's Main lens camera, which crops and
+re-encodes the doorbell's H.264. Converting a camera's H.265 has not yet been seen on
+real hardware.
 
 ## Doorbell main lens
 
@@ -233,8 +231,8 @@ is unchanged.
 - If the doorbell ever sends a picture of another shape, the Main lens camera shows
   nothing rather than the wrong picture.
 
-The idea follows the "Main lens (Experimental)" camera of Eufy Mega Security. This was
-tested with ffmpeg on sample pictures of the doorbell's shape, not yet on the doorbell.
+Tested on the E340 doorbell, including on a Google Nest Hub, which cannot play the full
+stacked picture.
 
 ## Sign-in captcha
 
@@ -247,5 +245,4 @@ eufy still counts each attempt towards its sign-in limit, so type the answer car
 If eufy sends no picture, the dialog asks you to sign in once in the eufy app instead,
 as before.
 
-This follows Eufy Mega Security's captcha sign-in. It was tested against a fake eufy
-cloud, not a real captcha.
+It was tested against a fake eufy cloud, not a real captcha.
