@@ -11,8 +11,8 @@ over) is no failure.
 **HomeBase siren.** One per station whose model the library sounds
 (``StationFeature.SOUND_ALARM`` not unknown), never on a standalone camera, whose siren
 is its camera siren. On while the station alarms (``Station.alarming``, followed on the
-station's alarm signal), whoever started it. ``duration`` is sent as the shortest length
-the library allows at or above it.
+station's alarm signal), whoever started it. ``duration`` (1 to the library's longest,
+180 s; 30 s without one) is sent as it is, and the HomeBase stops by itself after it.
 
 A failure raises ``errors.siren_failed``; nothing shows on that was not confirmed.
 """
@@ -20,7 +20,6 @@ A failure raises ``errors.siren_failed``; nothing shows on that was not confirme
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, override
 
 from homeassistant.components.siren import (
@@ -35,7 +34,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from anker_eufy_security import (
-    SOUND_ALARM_SECONDS,
+    SOUND_ALARM_MAX_SECONDS,
     AlarmChanged,
     CommandError,
     CommandNotAppliedError,
@@ -58,18 +57,15 @@ _LOGGER = logging.getLogger(__name__)
 PARALLEL_UPDATES = 0
 
 
-def station_alarm_seconds(
-    duration: int | None, allowed: Sequence[int] = SOUND_ALARM_SECONDS
-) -> int:
-    """The shortest ``allowed`` length at or above ``duration`` (default 30 s).
+def station_alarm_seconds(duration: int | None, longest: int = SOUND_ALARM_MAX_SECONDS) -> int:
+    """``duration`` as the seconds to send (30 s without one).
 
-    Raises ``errors.siren_duration_invalid`` above the longest allowed length.
+    Raises ``errors.siren_duration_invalid`` outside 1 to ``longest``; nothing is sent.
     """
-    wanted = STATION_SIREN_DEFAULT_SECONDS if duration is None else duration
-    longer = [seconds for seconds in allowed if seconds >= wanted]
-    if not longer:
-        raise errors.siren_duration_invalid(max(allowed))
-    return min(longer)
+    seconds = STATION_SIREN_DEFAULT_SECONDS if duration is None else duration
+    if not 1 <= seconds <= longest:
+        raise errors.siren_duration_invalid(longest)
+    return seconds
 
 
 async def async_setup_entry(
@@ -287,7 +283,7 @@ class EufyStationSiren(EufyPushAvailability, EufyStationEntity, _EufySiren):
 
     @override
     async def async_turn_on(self, **kwargs: Any) -> None:
-        """Sound the station siren for ``duration`` (rounded up to an allowed length).
+        """Sound the station siren for ``duration`` seconds (30 without one).
 
         The state follows the station's alarm signal, not this call.
         """

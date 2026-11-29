@@ -1043,44 +1043,50 @@ async def test_the_homebase_siren_shows_the_alarm_panel_triggered_while_it_sound
     await _unload(hass, entry)
 
 
-async def test_the_homebase_siren_duration_rounds_up_and_refuses_above_the_most(
+async def test_the_homebase_siren_sounds_for_the_duration_asked(
     hass: HomeAssistant,
     fake_station: FakeStation,
     built_clients: list[EufySecurity],
     seed_warm_cache: Callable[..., None],
 ) -> None:
-    """A duration is sent as the next allowed length; one above the longest sends nothing."""
+    """A duration is sent as it is; none is 30 s; 0 or above 180 sends nothing."""
     fake_station.tone_frames = True
     entry = await set_up_warm(hass, seed_warm_cache)
     entity_id = _station_siren(hass)
 
-    with pytest.raises(ServiceValidationError) as raised:
-        await _turn_on(hass, entity_id, **{ATTR_DURATION: 31})
-    assert raised.value.translation_key == "siren_duration_invalid"
-    assert raised.value.translation_placeholders == {"max": "30"}
+    for duration in (0, 181):
+        with pytest.raises(ServiceValidationError) as raised:
+            await _turn_on(hass, entity_id, **{ATTR_DURATION: duration})
+        assert raised.value.translation_key == "siren_duration_invalid"
+        assert raised.value.translation_placeholders == {"max": "180"}
     assert _alarm_payloads(fake_station, _SET_TONE_FILE) == []
 
     await _turn_on(hass, entity_id, **{ATTR_DURATION: 5})
-    await _turn_on(hass, entity_id, **{ATTR_DURATION: 30})
-    assert [p["time_out"] for p in _alarm_payloads(fake_station, _SET_TONE_FILE)] == [30, 30]
+    await _turn_on(hass, entity_id, **{ATTR_DURATION: 130})
+    await _turn_on(hass, entity_id, **{ATTR_DURATION: 180})
+    await _turn_on(hass, entity_id)
+    assert [p["time_out"] for p in _alarm_payloads(fake_station, _SET_TONE_FILE)] == [
+        5,
+        130,
+        180,
+        30,
+    ]
 
     await _unload(hass, entry)
 
 
 @pytest.mark.parametrize(
-    ("duration", "seconds"),
-    [(None, 30), (0, 10), (5, 10), (10, 10), (11, 30), (30, 30), (31, 60), (60, 60)],
+    ("duration", "seconds"), [(None, 30), (1, 1), (10, 10), (130, 130), (180, 180)]
 )
-def test_a_duration_maps_to_the_shortest_allowed_length_at_or_above_it(
-    duration: int | None, seconds: int
-) -> None:
-    assert siren.station_alarm_seconds(duration, (10, 30, 60)) == seconds
+def test_a_duration_is_sent_as_it_is(duration: int | None, seconds: int) -> None:
+    assert siren.station_alarm_seconds(duration) == seconds
 
 
-def test_a_duration_above_the_longest_allowed_length_is_refused() -> None:
+@pytest.mark.parametrize("duration", [0, 181, 600])
+def test_a_duration_outside_one_to_the_longest_is_refused(duration: int) -> None:
     with pytest.raises(ServiceValidationError) as raised:
-        siren.station_alarm_seconds(61, (10, 30, 60))
-    assert raised.value.translation_placeholders == {"max": "60"}
+        siren.station_alarm_seconds(duration)
+    assert raised.value.translation_placeholders == {"max": "180"}
 
 
 async def test_a_homebase_siren_failure_raises_a_translated_error(
