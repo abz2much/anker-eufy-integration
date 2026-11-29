@@ -5,6 +5,13 @@ All notable changes to this project. The project follows
 release may change entities, options or actions. From 0.1.0 on, release-please writes the
 entries from the conventional commits.
 
+## [0.8.16](https://github.com/abz2much/anker-eufy-integration/compare/v0.8.15...v0.8.16) (2026-11-29)
+
+
+### Features
+
+* an Entry Sensor T8900's tamper sensor ([f2e6e18](https://github.com/abz2much/anker-eufy-integration/commit/f2e6e18036b6a7b79ff9a4495b2fef788381ae59))
+
 ## [0.8.15](https://github.com/abz2much/anker-eufy-integration/compare/v0.8.14...v0.8.15) (2026-11-29)
 
 
