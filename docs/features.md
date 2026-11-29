@@ -220,3 +220,17 @@ is unchanged.
 
 The idea follows the "Main lens (Experimental)" camera of Eufy Mega Security. This was
 tested with ffmpeg on sample pictures of the doorbell's shape, not yet on the doorbell.
+
+## Sign-in captcha
+
+eufy sometimes wants a captcha before it lets an account sign in, for example after
+several failed sign-ins. The setup, re-authentication and **Reconfigure** dialogs now
+show eufy's picture and ask for the characters in it. A wrong answer shows a new
+picture. If eufy also wants an e-mailed code, the code is asked next.
+
+eufy still counts each attempt towards its sign-in limit, so type the answer carefully.
+If eufy sends no picture, the dialog asks you to sign in once in the eufy app instead,
+as before.
+
+This follows Eufy Mega Security's captcha sign-in. It was tested against a fake eufy
+cloud, not a real captcha.

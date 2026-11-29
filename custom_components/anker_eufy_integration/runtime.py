@@ -37,6 +37,7 @@ from anker_eufy_security import (
     CloudInvite,
     EufySecurity,
     EufySecurityError,
+    LoginChallengeError,
     LoginNeed,
     RateLimitedError,
     StationClaims,
@@ -337,14 +338,16 @@ async def async_login_with_saved_password(eufy: EufySecurity, *, take_over: bool
 
 @dataclass
 class PendingVerification:
-    """A sign-in waiting for the user's two-step verification code.
+    """A sign-in waiting for the user's answer: eufy's e-mailed code or a captcha.
 
     Holds the client that met the challenge, open between the flow's steps: the library
     sends the answer to the region whose login asked, and only that instance knows it.
-    ``reauthenticate_with`` is a typed password the flow is checking (answered through
-    ``async_reauthenticate``); None answers through ``async_login`` with the password
-    the client already holds (the typed one of a new account, else the saved one).
-    ``take_over`` is the flow's take-over choice for this sign-in.
+    ``kind`` is the library's challenge kind (``verify_code`` or ``captcha``); a captcha
+    carries its id and its picture as a data URI. ``reauthenticate_with`` is a typed
+    password the flow is checking (answered through ``async_reauthenticate``); None
+    answers through ``async_login`` with the password the client already holds (the
+    typed one of a new account, else the saved one). ``take_over`` is the flow's
+    take-over choice for this sign-in.
     """
 
     eufy: EufySecurity
@@ -352,23 +355,57 @@ class PendingVerification:
     code_requested: bool
     reauthenticate_with: str | None
     take_over: bool
+    kind: str = "verify_code"
+    captcha_id: str = ""
+    captcha_image: str = ""
 
-    async def async_answer(self, verify_code: str) -> None:
-        """One sign-in carrying ``verify_code``; the library's error is raised as it is.
+    @classmethod
+    def for_challenge(
+        cls,
+        eufy: EufySecurity,
+        err: LoginChallengeError,
+        *,
+        reauthenticate_with: str | None,
+        take_over: bool,
+    ) -> PendingVerification:
+        """The pending sign-in for ``err``, held on ``eufy``."""
+        pending = cls(
+            eufy,
+            login_id="",
+            code_requested=False,
+            reauthenticate_with=reauthenticate_with,
+            take_over=take_over,
+        )
+        pending.follow(err)
+        return pending
 
-        A wrong or expired code raises ``LoginChallengeError`` again.
+    def follow(self, err: LoginChallengeError) -> None:
+        """Take on the challenge eufy answered the last attempt with."""
+        self.kind = err.kind
+        self.login_id = err.login_id
+        self.code_requested = err.code_requested
+        self.captcha_id = err.captcha_id
+        self.captcha_image = err.captcha_image
+
+    async def async_answer(self, answer: str) -> None:
+        """One sign-in carrying ``answer`` (the code, or the captcha's text); the
+        library's error is raised as it is.
+
+        A wrong or expired answer raises ``LoginChallengeError`` again.
         """
+        if self.kind == "captcha":
+            answers: dict[str, str] = {"captcha_id": self.captcha_id, "captcha_answer": answer}
+        else:
+            answers = {"verify_code": answer}
         if self.reauthenticate_with is not None:
             await self.eufy.async_reauthenticate(
                 self.reauthenticate_with,
-                verify_code=verify_code,
                 login_id=self.login_id,
                 take_over=self.take_over,
+                **answers,
             )
         else:
-            await self.eufy.async_login(
-                verify_code=verify_code, login_id=self.login_id, force=self.take_over
-            )
+            await self.eufy.async_login(login_id=self.login_id, force=self.take_over, **answers)
 
     async def async_close(self) -> None:
         """Close the held client, which saves the account store."""
