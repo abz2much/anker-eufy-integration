@@ -148,6 +148,64 @@ async def test_a_viewer_leaving_kills_a_converter_that_would_run_on(
     assert started[0].stdout.at_eof(), "the output pipe is left open"
 
 
+class _PipeBoundProcess:
+    """A converter process as asyncio runs one on Linux: killed, it reports its exit
+    only once its output pipe has been read to the end (the pipe must close first)."""
+
+    def __init__(self) -> None:
+        self.pid = 2**22
+        self.returncode: int | None = None
+        self.stdin = _Sink()
+        self.stdout = asyncio.StreamReader()
+        self.stdout.feed_data(b"x" * 65536 * 3)  # output left in the pipe
+        self.stderr = asyncio.StreamReader()
+        self.stderr.feed_eof()
+        self._exited = asyncio.Event()
+
+    def kill(self) -> None:
+        self.stdout.feed_eof()  # the child is gone: its end of the pipe closes
+        asyncio.get_running_loop().create_task(self._report_exit())
+
+    async def _report_exit(self) -> None:
+        while not self.stdout.at_eof():
+            await asyncio.sleep(0.01)
+        self.returncode = -9
+        self._exited.set()
+
+    async def wait(self) -> int:
+        await self._exited.wait()
+        assert self.returncode is not None
+        return self.returncode
+
+
+class _Sink:
+    def write(self, _data: bytes) -> None:
+        return None
+
+    async def drain(self) -> None:
+        await asyncio.sleep(0)
+
+    def close(self) -> None:
+        return None
+
+
+async def test_a_viewer_leaving_ends_a_converter_whose_exit_waits_for_its_output(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The output is read to its end before the exit is awaited, so leaving never hangs."""
+    process = _PipeBoundProcess()
+
+    async def fake_exec(*_args: object, **_kwargs: object) -> _PipeBoundProcess:
+        return process
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
+    converted = live_convert.convert(["ffmpeg"], b"first", _chunks())
+    assert await anext(converted)
+    async with asyncio.timeout(5):
+        await converted.aclose()
+    assert process.returncode == -9
+
+
 async def test_a_converter_that_fails_warns_with_its_last_lines(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
