@@ -5,6 +5,13 @@ All notable changes to this project. The project follows
 release may change entities, options or actions. From 0.1.0 on, release-please writes the
 entries from the conventional commits.
 
+## [0.8.10](https://github.com/abz2much/anker-eufy-integration/compare/v0.8.9...v0.8.10) (2026-11-29)
+
+
+### Features
+
+* siren buttons on the camera card's live view bar ([#31](https://github.com/abz2much/anker-eufy-integration/issues/31)) ([377d806](https://github.com/abz2much/anker-eufy-integration/commit/377d806dc33e04cd24451dd99c957ca96eeb145d))
+
 ## [0.8.9](https://github.com/abz2much/anker-eufy-integration/compare/v0.8.8...v0.8.9) (2026-11-29)
 
 
