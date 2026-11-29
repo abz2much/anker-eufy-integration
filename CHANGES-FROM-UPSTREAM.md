@@ -38,3 +38,4 @@ The Python library is our own `anker-eufy-security` (import `anker_eufy_security
 `manifest.json`. Its own name means it never shares an installed copy with the upstream
 integration's library, so the two pins are independent. Its changes from upstream are in
 that repository's CHANGES-FROM-UPSTREAM.md.
+| **Ported from upstream #222 and #223 (ea7fe08, bd3e996)**: with the library's battery fix, the Siren (T8970), Keypad (T8960), Entry Sensor (T8900), Water and Freeze Sensor (T8920), Smoke Alarm Listener (T8931) and Doorbell Chime mini (T8028) have no Battery sensor (they reported a made-up level); the old row is removed at setup and a Battery low binary sensor stays where the device reports one. | `tests/test_device_kinds.py`, `tests/test_power_state.py`, `docs/usage.md`, `docs/devices.md`, `docs/homebase-card.md` | Local P2P | alaraun/homeassistant-eufy-home-security #222, #223 | MIT |
