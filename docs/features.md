@@ -92,6 +92,21 @@ data:
   duration: 5
 ```
 
+## HomeBase siren length
+
+Each HomeBase has a **Siren** entity. Turning it on sounds the HomeBase's siren for
+30 seconds, or for the duration you give, from 1 to 180 seconds. The HomeBase stops by
+itself when the time runs out; turning the siren off stops it sooner. A duration outside
+1 to 180 seconds is refused and nothing is sent. The eufy app always uses 30 seconds.
+
+```yaml
+action: siren.turn_on
+target:
+  entity_id: siren.front_homebase_siren
+data:
+  duration: 130
+```
+
 ## Doorbell night vision
 
 The E340 doorbell has a **Night vision** select under Configuration: Off, Infrared or

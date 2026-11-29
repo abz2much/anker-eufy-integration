@@ -1427,10 +1427,10 @@ async def test_the_alarm_sounds_and_stops(
     await _ok(client, homebase.WS_ALARM, device_id=station_id, action="sound")
     await wait_until(lambda: station.alarming)
     assert (await _payload(client, hass))["alarm"]["triggered"] is True
-    await _ok(client, homebase.WS_ALARM, device_id=station_id, action="sound", seconds=30)
+    await _ok(client, homebase.WS_ALARM, device_id=station_id, action="sound", seconds=130)
     stopped = await _ok(client, homebase.WS_ALARM, device_id=station_id, action="stop")
 
-    assert _tone_files(fake_station) == [30, 30, 0]
+    assert _tone_files(fake_station) == [30, 130, 0]
     await wait_until(lambda: not station.alarming)
     assert stopped["device_id"] == station_id
     assert await hass.config_entries.async_unload(entry.entry_id)
@@ -1451,7 +1451,7 @@ async def test_alarm_seconds_the_library_refuses_are_invalid_format(
         homebase.WS_ALARM,
         device_id=_device_id(hass, SYNTHETIC.station_sn),
         action="sound",
-        seconds=60,
+        seconds=181,
     )
 
     assert reply["error"]["code"] == "invalid_format"

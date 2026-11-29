@@ -546,7 +546,7 @@
       "message": "Home Assistant cannot use {target}: the eufy app offers no such alarm for this device, or eufy's device list no longer pairs it to its station. Nothing was sent; after changing devices in the eufy app, use Refresh device list."
     },
     "siren_duration_invalid": {
-      "message": "The HomeBase siren sounds for at most {max} seconds. Choose a duration of {max} seconds or less."
+      "message": "The HomeBase siren sounds for 1 to {max} seconds. Choose a duration in that range."
     },
     "lock_not_supported": {
       "message": "Locking and unlocking from Home Assistant is not supported yet. Use the eufy app."

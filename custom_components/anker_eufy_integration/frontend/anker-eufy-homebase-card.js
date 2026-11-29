@@ -19,7 +19,7 @@ const WS = {
 };
 // A write is pending until the payload or the entity reports the sent value; Not applied after this
 const PENDING_MS = 30000;
-// Sound alarm length (s): the library's SOUND_ALARM_SECONDS
+// Sound alarm length (s): the integration's default (the library allows 1 to SOUND_ALARM_MAX_SECONDS)
 const SIREN_S = 30;
 // Custom modes: name length and how many a station holds (the library's rules)
 const MODE_NAME_MAX = 30;

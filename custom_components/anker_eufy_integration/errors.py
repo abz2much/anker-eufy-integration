@@ -590,8 +590,8 @@ def garage_other_door_moving() -> ServiceValidationError:
 
 
 def siren_duration_invalid(longest: int) -> ServiceValidationError:
-    """A HomeBase siren duration above the longest the library sends (``longest`` s);
-    nothing sent. The placeholder is that length only."""
+    """A HomeBase siren duration outside 1 to the longest the library sends (``longest``
+    s); nothing sent. The placeholder is that length only."""
     return ServiceValidationError(
         translation_domain=DOMAIN,
         translation_key=EXC_SIREN_DURATION_INVALID,
