@@ -40,7 +40,9 @@ its grade, `verified`, `declared` or `unknown`, and the library's reason), optio
 `models` (how the library knows each product code; see
 [devices.md](devices.md#other-models)) and `account_report`: every device eufy's lists
 name for the account, whether the integration serves it, its firmware, and whether
-eufy's keys for it are usable. Serials are shortened and device names removed; no key
+eufy's keys for it are usable, and `thing_descriptions`: each model's settings description
+as eufy's cloud sent it at start-up (product data, used to add a model's settings). Serials
+are shortened and device names removed; no key
 leaves Home Assistant. The account report asks the eufy cloud a few questions on the
 existing session (never a sign-in), so the download takes a few seconds. It works for
 an account where no device was found too.
