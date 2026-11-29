@@ -5,6 +5,13 @@ All notable changes to this project. The project follows
 release may change entities, options or actions. From 0.1.0 on, release-please writes the
 entries from the conventional commits.
 
+## [0.8.8](https://github.com/abz2much/anker-eufy-integration/compare/v0.8.7...v0.8.8) (2026-11-29)
+
+
+### Features
+
+* eufy's sign-in captcha in the setup, reauth and reconfigure dialogs ([#27](https://github.com/abz2much/anker-eufy-integration/issues/27)) ([fb54112](https://github.com/abz2much/anker-eufy-integration/commit/fb541128c8bee4e33d9400255462723fd956bae4))
+
 ## [0.8.7](https://github.com/abz2much/anker-eufy-integration/compare/v0.8.6...v0.8.7) (2026-11-28)
 
 
