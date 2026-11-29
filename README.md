@@ -13,11 +13,6 @@ to Home Assistant. It talks to your devices over your own network wherever a dev
 allows it. It uses eufy's cloud only to sign in, to fetch the device list and keys, and
 for the few things a device will not do locally.
 
-It is based on [alaraun's eufy integration](https://github.com/alaraun/homeassistant-eufy-home-security)
-(MIT) and has its own domain, `anker_eufy_integration`, so the two can be installed side
-by side. Every change from that starting point is listed in
-[CHANGES-FROM-UPSTREAM.md](CHANGES-FROM-UPSTREAM.md).
-
 > [!WARNING]
 > This is a beta. Only the devices listed as tested in [Supported devices](docs/devices.md)
 > have been tested, and a release may change entities or options. Keep the eufy app installed.
@@ -26,7 +21,8 @@ by side. Every change from that starting point is listed in
 ## What it does
 
 - Each HomeBase appears as an alarm panel that you can arm Home, Away or Night, with its
-  siren (for a length you choose, up to 180 seconds), storage and event history.
+  siren (for a length you choose, up to 180 seconds), storage and event history. A
+  HomeBase can also be restarted from Home Assistant.
 - Entry and exit delay countdowns, and an Arming event that fires when a HomeBase's mode
   changes.
 - Cameras show stills and live video, and report motion, people, pets and vehicles.
@@ -35,19 +31,17 @@ by side. Every change from that starting point is listed in
   files, set its night vision, and report packages that are delivered, taken or left too
   long.
 - The SoloCam S340 can calibrate its pan and tilt and turn a full 360°.
-- A HomeBase can be restarted from Home Assistant.
 - Connected sensors for each HomeBase and each paired device, battery health on every
   camera that reports it, and firmware update entities that show the version eufy offers.
 - An optional H.264 live view for players that cannot show H.265.
 - A Main lens camera for the E340 doorbell, without the package lens.
-- Motion, entry and smoke sensors, locks and keypads appear with the readings the
-  library supports.
+- Motion, entry and smoke sensors, locks and keypads, with the readings they report.
 - Dashboard cards for cameras and HomeBases. The camera card can sound and stop a siren
   from its live view bar.
 - If eufy asks for a captcha at sign-in, the setup and re-authentication dialogs show it.
 
-The features added in this integration are described in [docs/features.md](docs/features.md).
-Model-by-model support is in [docs/devices.md](docs/devices.md).
+Each feature is described in [docs/features.md](docs/features.md), and model-by-model
+support in [docs/devices.md](docs/devices.md).
 
 ## Requirements
 
@@ -67,6 +61,9 @@ Model-by-model support is in [docs/devices.md](docs/devices.md).
 2. Find **Anker eufy Integration** in the Marketplace, download it, and restart Home
    Assistant.
 
+It uses its own domain, `anker_eufy_integration`, so it can be installed alongside other
+eufy integrations.
+
 ## Setup
 
 1. Open **Settings → Devices & services → Add integration** and choose **Anker eufy
@@ -83,20 +80,20 @@ list** on the **eufy account** device.
 
 | Page | What it covers |
 |---|---|
-| [Added features](docs/features.md) | restart, Night arm, entry and exit delays, arming event, last visitor, packages, doorbell siren, HomeBase siren length, doorbell night vision, quick replies, playing sound files, calibrate and turn 360°, Connected, battery health, firmware updates, H.264 live view, doorbell main lens, sign-in captcha |
+| [Features](docs/features.md) | how each feature works, and what is not yet tested |
 | [Usage](docs/usage.md) | options, the alarm panel, camera images, event history, live video, settings |
 | [Camera card](docs/card.md) | the dashboard card for one or more cameras |
 | [HomeBase card](docs/homebase-card.md) | the dashboard card for a HomeBase |
 | [Supported devices](docs/devices.md) | tested models and how to report a new one |
 | [Network and security](docs/network.md) | network set-up, accounts and stored data |
 | [Troubleshooting](docs/troubleshooting.md) | debug logging, diagnostics and known limits |
-| [Bringing in upstream changes](docs/upstream-sync.md) | how changes from alaraun's integration are chosen and applied |
 
 Report bugs and ideas as [issues](https://github.com/abz2much/anker-eufy-integration/issues),
 with the integration's diagnostics download attached.
 
 ## Licence
 
-This project is released under the [MIT licence](LICENSE), which keeps the copyright
-notice of the integration it is based on. eufy and Anker are trademarks of Anker
+Released under the [MIT licence](LICENSE). Parts of the code come from
+[alaraun's eufy integration](https://github.com/alaraun/homeassistant-eufy-home-security)
+(MIT); its copyright notice is kept in LICENSE. eufy and Anker are trademarks of Anker
 Innovations.
