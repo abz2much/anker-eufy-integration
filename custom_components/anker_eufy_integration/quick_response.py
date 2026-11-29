@@ -1,9 +1,7 @@
 """Doorbell quick response: play a saved reply at the E340 (T8214).
 
-The battery doorbell's QUICK_RESPONSE (1706) carries the reply's id as the value on
-the doorbell's channel, sent with the library's legacy scalar sender over the local P2P
-session (``StationSession.async_send_ecb_scalar``; 1706 is one of its channel + value +
-account commands, as bropat's eufy-security-client sends it). eufy's three built-in
+Sent by the library's ``Station.async_quick_response`` (QUICK_RESPONSE, 1706, with the
+reply's id on the doorbell's channel, over the local P2P session). eufy's three built-in
 replies (ids 1-3) get a button each; the ``quick_response`` action on the doorbell's
 camera plays any id, custom recordings (100 and up) included.
 """
@@ -25,7 +23,6 @@ from .coordinator import StationCoordinator
 from .entity import EufyDeviceEntity, EufyPushAvailability
 
 QUICK_RESPONSE_MODELS: Final = frozenset({"T8214"})
-QUICK_RESPONSE: Final = 1706
 BUILT_IN_REPLIES: Final = {"quick_response_1": 1, "quick_response_2": 2, "quick_response_3": 3}
 SERVICE_QUICK_RESPONSE: Final = "quick_response"
 ATTR_VOICE_ID: Final = "voice_id"
@@ -61,15 +58,12 @@ async def async_play(
     coordinator: StationCoordinator, device_sn: str | None, voice_id: int, target: str
 ) -> None:
     """Play reply ``voice_id`` at the doorbell; a failure raises a translated error."""
-    channel = doorbell_channel(coordinator, device_sn)
-    if channel is None:
+    if device_sn is None or doorbell_channel(coordinator, device_sn) is None:
         raise ServiceValidationError(
             translation_domain=DOMAIN, translation_key="quick_response_not_a_doorbell"
         )
     try:
-        await coordinator.station.session.async_send_ecb_scalar(
-            QUICK_RESPONSE, voice_id, channel=channel
-        )
+        await coordinator.station.async_quick_response(device_sn, voice_id)
     except EufySecurityError as err:
         raise _failed(coordinator, err, target) from err
 
