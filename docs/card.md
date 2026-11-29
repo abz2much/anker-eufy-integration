@@ -43,7 +43,7 @@ show_controls: true              # optional: false leaves the buttons off the pi
 tap_to_live: true                # optional: a tap on the picture starts or stops live view (default off)
 double_tap_fullscreen: true      # optional: a double tap on the picture enters or leaves full screen (default off)
 digital_zoom: false              # optional: false turns off pinch / Ctrl + wheel zoom of the picture (default on)
-live_buttons:                    # optional: buttons on the live view bar (lock, cover, button, input_button, script, scene, switch, light)
+live_buttons:                    # optional: buttons on the live view bar (lock, cover, button, input_button, script, scene, switch, light, siren)
   - lock.front_door
 live_seconds: 120                # optional: length of a started live view (default 120 s)
 auto_live: timed                 # optional: start live view when the dashboard opens: timed | continuous (true = timed)
@@ -117,7 +117,8 @@ settings_groups:                 # optional: Settings tabs to show, in this orde
   that is jammed, locking, unlocking or opening offers nothing (the button is disabled and names the state); a
   cover `cover.open_cover` / `cover.close_cover`; a button `button.press` (or `input_button.press`); a script or
   scene `turn_on`; a switch or light `turn_on` / `turn_off` (on and off only: brightness and colour stay with
-  Home Assistant's light controls). The button shows the entity's icon: the one set in Home Assistant's entity
+  Home Assistant's light controls); a siren `siren.turn_on` while off (its own default length: 30 s on a eufy
+  camera or HomeBase), `siren.turn_off` while on. The button shows the entity's icon: the one set in Home Assistant's entity
   settings, else the entity's own (a script's icon from the script editor), else the domain's.
 
 ## Battery rule

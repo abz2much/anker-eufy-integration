@@ -106,7 +106,7 @@ const ratioOf = (id) => {
 const RING_MS = 60000;
 // Live view buttons (`live_buttons`): the second press within LACT_ARM_MS sends; the first only asks
 const LACT_ARM_MS = 4000;
-const LACT_DOMAINS = ['lock', 'cover', 'button', 'input_button', 'script', 'scene', 'switch', 'light'];
+const LACT_DOMAINS = ['lock', 'cover', 'button', 'input_button', 'script', 'scene', 'switch', 'light', 'siren'];
 // lock.open when the lock can open its latch (LockEntityFeature.OPEN)
 const LOCK_OPEN = 1;
 // Lock states with no action to offer: moving, or stuck
@@ -355,6 +355,9 @@ const liveAction = (st) => {
     : { domain: 'switch', service: 'turn_on', verb: 'Turn on', icon: 'mdi:toggle-switch-off-outline' };
   if (dom === 'light') return st.state === 'on' ? { domain: 'light', service: 'turn_off', verb: 'Turn off', icon: 'mdi:lightbulb-on-outline' }
     : { domain: 'light', service: 'turn_on', verb: 'Turn on', icon: 'mdi:lightbulb-outline' };
+  // A siren sounds for its own default length (a camera's 30 s, a HomeBase's 30 s); on, the same button stops it
+  if (dom === 'siren') return st.state === 'on' ? { domain: 'siren', service: 'turn_off', verb: 'Stop', icon: 'mdi:bullhorn' }
+    : { domain: 'siren', service: 'turn_on', verb: 'Sound', icon: 'mdi:bullhorn-outline' };
   return null;
 };
 const ok = (st) => !!st && !INVALID.includes(String(st.state).toLowerCase());
