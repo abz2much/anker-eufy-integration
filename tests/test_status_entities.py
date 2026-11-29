@@ -330,7 +330,8 @@ async def test_diagnostic_values_get_no_entity(
         for domain in (Platform.SENSOR, Platform.BINARY_SENSOR):
             assert registry.async_get_entity_id(domain, DOMAIN, unique_id) is None, setting.key
     keys = {spec.key for spec in setting_specs(station) if spec.device_sn == DOOR_SN}
-    assert keys == {"sensor_door_status", "sensor_is_low_power"}
+    # The tamper row is the library's addition for a T8900 (LIBRARY_ADDITIONS).
+    assert keys == {"sensor_door_status", "sensor_is_low_power", "sensor_disassemble_status"}
     await _stop(hass, entry)
 
 
@@ -604,7 +605,7 @@ async def test_status_rows_of_a_disabled_device_stay_off(
         # A key that is a diagnostic value: no row is built for it.
         (DOOR_SN, "is_device_upgrade", None, None),
         # A key the device does not have.
-        (DOOR_SN, "sensor_disassemble_status", None, BinarySensorDeviceClass.TAMPER),
+        (DOOR_SN, "sensor_door_bypass_status", None, BinarySensorDeviceClass.TAMPER),
         (TAMPER_SN, "sensor_is_low_power", None, BinarySensorDeviceClass.BATTERY),
     ],
 )

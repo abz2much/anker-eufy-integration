@@ -97,7 +97,7 @@ are offered, but none is tested:
 | T8161 | eufyCam 3C, on a HomeBase | as the T8160: detections, stills, live video, settings |
 | T8410 | Indoor Cam Pan&Tilt 2K, standalone | live video, pan/tilt one step; no presets, no zoom |
 | T90M0 | eufy Motion Sensor E20 | as the T8910: Motion and a motion-only Detection event |
-| T8900 | Entry Sensor, on a HomeBase | door (binary sensor, on = open; follows each open and close), low battery |
+| T8900 | Entry Sensor, on a HomeBase | door (binary sensor, on = open; follows each open and close), low battery, tamper (binary sensor, on when taken off its mount; added by the library, as the eufy app offers none for this model) |
 | T90E0 | eufy Entry Sensor E20, on a HomeBase | door (binary sensor, on = open; follows each open and close), tamper |
 | T84A1 | Wall Light Cam S100, standalone | **Light** light turns the lamp on and off and sets its brightness (the **Lighting** switch is a separate setting); **Microphone** switch, write-only (assumed state), also behind a HomeBase, where its lamp is no light but a read-only diagnostic binary sensor, off by default |
 | T90S0 | eufy Smoke Sensor E10, on a HomeBase | **Smoke** (on in an alarm), **Problem**, **End of life**, **Low battery**, **Alarm muted** and **Testing** binary sensors, from its status; the eufy app's card shows all but **Testing**, the library's reading of the test flags. The HomeBase reports a change at once |
