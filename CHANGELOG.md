@@ -5,6 +5,13 @@ All notable changes to this project. The project follows
 release may change entities, options or actions. From 0.1.0 on, release-please writes the
 entries from the conventional commits.
 
+## [0.8.14](https://github.com/abz2much/anker-eufy-integration/compare/v0.8.13...v0.8.14) (2026-11-29)
+
+
+### Features
+
+* fire a doorbell's family, loitering, radar and away events ([752764b](https://github.com/abz2much/anker-eufy-integration/commit/752764be2da3f78ca9a82536a8a30030d0a9d069))
+
 ## [0.8.13](https://github.com/abz2much/anker-eufy-integration/compare/v0.8.12...v0.8.13) (2026-11-29)
 
 
