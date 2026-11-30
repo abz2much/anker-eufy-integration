@@ -5,6 +5,13 @@ All notable changes to this project. The project follows
 release may change entities, options or actions. From 0.1.0 on, release-please writes the
 entries from the conventional commits.
 
+## [0.8.20](https://github.com/abz2much/anker-eufy-integration/compare/v0.8.19...v0.8.20) (2026-11-30)
+
+
+### Bug Fixes
+
+* pin anker-eufy-security 0.2.1 (a siren accessory reads on until stopped) ([ed6345e](https://github.com/abz2much/anker-eufy-integration/commit/ed6345e72cf00407d64cd18aa5b98c958ff8dc16))
+
 ## [0.8.19](https://github.com/abz2much/anker-eufy-integration/compare/v0.8.18...v0.8.19) (2026-11-30)
 
 
