@@ -146,7 +146,7 @@ async def async_setup_entry(
         entities.extend(camera_moves.camera_move_buttons(coordinator))
     # The doorbell's quick-response buttons (quick_response.py).
     for coordinator in entry.runtime_data.coordinators.values():
-        entities.extend(quick_response.quick_response_buttons(coordinator))
+        entities.extend(await quick_response.async_quick_response_buttons(coordinator))
     # The HomeBase "Restart" button (restart_button.py).
     entities.extend(
         restart_button.EufyRestartButton(coordinator)

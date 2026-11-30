@@ -327,17 +327,16 @@ def zoom_signal(entry_id: str, device_sn: str) -> SignalType[()]:
 
 
 def device_siren_alarms(station: Station) -> dict[str, tuple[DeviceAlarm, ...]]:
-    """Each device of ``station`` that gets a camera siren -> the alarms it offers.
+    """Each device of ``station`` that gets a device siren -> the alarms it offers.
 
-    Camera kinds only (:func:`has_detection_entities`) with at least one alarm. A
+    Any device the library offers at least one alarm for (its alarm table follows the
+    eufy app's alarm button: cameras, and siren accessories such as the T8970). A
     station's own serial only when it is standalone: the library sends a HomeBase's own
     device alarm as its station siren, which is the HomeBase siren's.
     """
     offered: dict[str, tuple[DeviceAlarm, ...]] = {}
-    for serial, kind in paired_device_kinds(station).items():
+    for serial in paired_device_kinds(station):
         if serial == station.serial and not station.is_standalone:
-            continue
-        if not has_detection_entities(kind):
             continue
         if alarms := station.device_alarms(serial):
             offered[serial] = alarms

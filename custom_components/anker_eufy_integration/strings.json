@@ -847,14 +847,8 @@
       "restart": {
         "name": "Restart"
       },
-      "quick_response_1": {
-        "name": "Quick response: Excuse me, can I help you"
-      },
-      "quick_response_2": {
-        "name": "Quick response: Please leave it at the door"
-      },
-      "quick_response_3": {
-        "name": "Quick response: We will be right there"
+      "quick_response": {
+        "name": "Quick response: {reply}"
       },
       "calibrate": {
         "name": "Calibrate"
@@ -1021,11 +1015,11 @@
     },
     "quick_response": {
       "name": "Quick response",
-      "description": "Plays a saved reply at the doorbell: 1-3 are eufy's built-in replies, custom recordings are 100 and up.",
+      "description": "Plays a reply the doorbell holds, by its id. The doorbell's reply buttons show its replies.",
       "fields": {
         "voice_id": {
           "name": "Reply",
-          "description": "The reply's id: 1 Excuse me, can I help you; 2 Please leave it at the door; 3 We will be right there; 100 and up your own recordings."
+          "description": "The reply's id, as the doorbell lists it (eufy's built-in replies are usually 1 to 3)."
         }
       }
     },
