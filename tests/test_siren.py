@@ -1270,8 +1270,9 @@ async def test_a_siren_accessory_gets_a_siren_that_sounds_its_alarm_test_and_sto
     built_clients: list[EufySecurity],
     seed_warm_cache: Callable[..., None],
 ) -> None:
-    """A T8970 behind the HomeBase: one siren, sound only; on sends 1826, off 1871, each
-    on the siren's channel as the eufy app's alarm button does."""
+    """A T8970 behind the HomeBase 3: one siren, sound only; on sends 1826, off 1871,
+    each on the siren's channel as the eufy app's alarm button does. The station answers
+    with its receipt only (as seen live), which confirms each, so the state follows."""
     device = camera_device(
         _SIREN_ACCESSORY_SN,
         station_sn=fake_station.serial,
@@ -1280,7 +1281,6 @@ async def test_a_siren_accessory_gets_a_siren_that_sounds_its_alarm_test_and_sto
     )
     device["device_new_pn"] = "T8970"
     fake_cloud.devices.append(device)
-    fake_station.reply_to_settings = True
     entry = await set_up_warm(hass, seed_warm_cache)
 
     unique_id = entity_unique_id(_SIREN_ACCESSORY_SN, SIREN_KEY)
@@ -1294,8 +1294,20 @@ async def test_a_siren_accessory_gets_a_siren_that_sounds_its_alarm_test_and_sto
     await _turn_off(hass, entity_id)
     await wait_until(lambda: state_of(hass, entity_id) == STATE_OFF)
 
+    # The alarm test also ends by itself; the siren's own off report turns it off.
+    await _turn_on(hass, entity_id)
+    await wait_until(lambda: state_of(hass, entity_id) == STATE_ON)
+    fake_station.send_alarm_frame(
+        FrameType.SIREN_NOTIFY,
+        0,
+        0,
+        channel=_SIREN_ACCESSORY_CHANNEL,
+        cipher=fake_station.state_cipher,
+    )
+    await wait_until(lambda: state_of(hass, entity_id) == STATE_OFF)
+
     sent = [obj["cmd"] for obj in fake_station.received if obj.get("cmd") in (1826, 1871)]
-    assert sent == [1826, 1871]
+    assert sent == [1826, 1871, 1826]
     assert all(
         obj.get("mChannel") == _SIREN_ACCESSORY_CHANNEL
         for obj in fake_station.received
