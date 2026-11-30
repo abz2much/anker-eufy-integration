@@ -41,7 +41,7 @@ from anker_eufy_security.devices import Evidence, Support
 from anker_eufy_security.p2p import FrameType
 from anker_eufy_security.p2p import session as session_module
 from anker_eufy_security.p2p.messages import STANDALONE_RECEIPT_LEN
-from anker_eufy_security.testing import SYNTHETIC, FakeCloud, FakeStation
+from anker_eufy_security.testing import SYNTHETIC, FakeCloud, FakeStation, camera_device
 from conftest import (
     SENSOR_SN,
     add_entry,
@@ -255,8 +255,8 @@ async def test_no_homebase_siren_where_the_library_does_not_sound_the_station(
 def test_a_station_never_gets_a_device_siren_for_its_own_serial() -> None:
     """The library sends a HomeBase's own device alarm as the station siren; that is the
     station siren entity's job, so a station that is not standalone gets none for it,
-    even where its own serial is listed among its devices. A paired device that is no
-    camera gets none either, whatever the library offers it."""
+    even where its own serial is listed among its devices. Any paired device the library
+    offers an alarm gets one, a camera or not (a siren accessory such as the T8970)."""
     own = SimpleNamespace(device_sn=SYNTHETIC.camera_sn)
     paired = SimpleNamespace(device_sn="T8160P0000000001")
     sensor = SimpleNamespace(device_sn="T870GP0000000001")
@@ -268,13 +268,15 @@ def test_a_station_never_gets_a_device_siren_for_its_own_serial() -> None:
     )
 
     assert detections.device_siren_alarms(cast(Station, station)) == {
-        "T8160P0000000001": (DeviceAlarm.SOUND,)
+        "T8160P0000000001": (DeviceAlarm.SOUND,),
+        "T870GP0000000001": (DeviceAlarm.SOUND,),
     }
 
     station.is_standalone = True
     assert set(detections.device_siren_alarms(cast(Station, station))) == {
         SYNTHETIC.camera_sn,
         "T8160P0000000001",
+        "T870GP0000000001",
     }
 
 
@@ -1255,3 +1257,45 @@ class TestStandaloneCamera:
         assert state_of(hass, entity_id) != STATE_ON
 
         await _unload(hass, entry)
+
+
+_SIREN_ACCESSORY_SN: Final = "T8970P0000000002"
+_SIREN_ACCESSORY_CHANNEL: Final = 3
+
+
+async def test_a_siren_accessory_gets_a_siren_that_sounds_its_alarm_test_and_stops_it(
+    hass: HomeAssistant,
+    fake_station: FakeStation,
+    fake_cloud: FakeCloud,
+    built_clients: list[EufySecurity],
+    seed_warm_cache: Callable[..., None],
+) -> None:
+    """A T8970 behind the HomeBase: one siren, sound only; on sends 1826, off 1871, each
+    on the siren's channel as the eufy app's alarm button does."""
+    device = camera_device(
+        _SIREN_ACCESSORY_SN,
+        station_sn=fake_station.serial,
+        channel=_SIREN_ACCESSORY_CHANNEL,
+        name="Outdoor Siren",
+    )
+    device["device_new_pn"] = "T8970"
+    fake_cloud.devices.append(device)
+    fake_station.reply_to_settings = True
+    entry = await set_up_warm(hass, seed_warm_cache)
+
+    unique_id = entity_unique_id(_SIREN_ACCESSORY_SN, SIREN_KEY)
+    assert unique_id in _siren_ids(hass)
+    entity_id = er.async_get(hass).async_get_entity_id(SIREN_DOMAIN, DOMAIN, unique_id)
+    assert entity_id is not None
+
+    await _turn_on(hass, entity_id)
+    await _turn_off(hass, entity_id)
+
+    sent = [obj["cmd"] for obj in fake_station.received if obj.get("cmd") in (1826, 1871)]
+    assert sent == [1826, 1871]
+    assert all(
+        obj.get("mChannel") == _SIREN_ACCESSORY_CHANNEL
+        for obj in fake_station.received
+        if obj.get("cmd") in (1826, 1871)
+    )
+    await _unload(hass, entry)
