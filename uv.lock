@@ -250,7 +250,7 @@ dev = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "anker-eufy-security", specifier = "==0.2.1" },
+    { name = "anker-eufy-security", specifier = "==0.2.2" },
     { name = "av", specifier = "==19.0.0" },
     { name = "mypy" },
     { name = "pytest-homeassistant", specifier = "==2026.11.0" },
@@ -261,7 +261,7 @@ dev = [
 
 [[package]]
 name = "anker-eufy-security"
-version = "0.2.1"
+version = "0.2.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiohttp" },
@@ -270,9 +270,9 @@ dependencies = [
     { name = "protobuf" },
     { name = "tzdata" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/be/3a/de8e2ab6d2252050713975472d06f1fcff4c1f49b9413ca425a4bc1227ed/anker_eufy_security-0.2.1.tar.gz", hash = "sha256:4c0be5ca7e87bb297772ba64dac319e34f123ff04f44ce1053feb691a54ae33a", size = 1344074, upload-time = "2026-11-30T18:09:18.235Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/f6/c6/0457468c8f4e9ca9ca1ef3604a770f1e56b4ec90c317f2b95bf1798a5ae3/anker_eufy_security-0.2.2.tar.gz", hash = "sha256:aa68c973788d72fc2e1cbb39359931a1351e5006fa1f0202bf9a674ab0dcac27", size = 1344400, upload-time = "2026-11-30T19:17:39.521Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/75/43/c558cc28d261e852b572166abd84e7919341fcd1eab1fba6e94aac7ef07a/anker_eufy_security-0.2.1-py3-none-any.whl", hash = "sha256:1312d1dd9657ebcdae5843f41695261a98be630f8e0da770a5708c223fe2cf93", size = 1568498, upload-time = "2026-11-30T18:09:16.594Z" },
+    { url = "https://files.pythonhosted.org/packages/be/e9/7bfceca1ac222a880f4b0e78e82216b4a2c8f169bbec3f10284859c5c6c5/anker_eufy_security-0.2.2-py3-none-any.whl", hash = "sha256:8fb8ea0d4e9a4728f1c3e3fd6a0ed999028a0eee3c3b2369ab6c2008abd63b2a", size = 1568783, upload-time = "2026-11-30T19:17:37.908Z" },
 ]
 
 [[package]]
