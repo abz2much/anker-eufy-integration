@@ -5,6 +5,18 @@ All notable changes to this project. The project follows
 release may change entities, options or actions. From 0.1.0 on, release-please writes the
 entries from the conventional commits.
 
+## [0.8.19](https://github.com/abz2much/anker-eufy-integration/compare/v0.8.18...v0.8.19) (2026-11-30)
+
+
+### Features
+
+* quick responses from the doorbell's own list, sirens for siren accessories, card full-screen controls ([0f9a0bc](https://github.com/abz2much/anker-eufy-integration/commit/0f9a0bce80d28d24410ccd92c2d6e4434c3644e7))
+
+
+### Bug Fixes
+
+* pin anker-eufy-security 0.2.0 ([e77460a](https://github.com/abz2much/anker-eufy-integration/commit/e77460a572c7499eecae05acb0f3f231f8fc1932))
+
 ## [0.8.18](https://github.com/abz2much/anker-eufy-integration/compare/v0.8.17...v0.8.18) (2026-11-29)
 
 
