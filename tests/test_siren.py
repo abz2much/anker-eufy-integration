@@ -1289,7 +1289,10 @@ async def test_a_siren_accessory_gets_a_siren_that_sounds_its_alarm_test_and_sto
     assert entity_id is not None
 
     await _turn_on(hass, entity_id)
+    # The station's answer alone sets the state: a T8970 sends no siren frame.
+    await wait_until(lambda: state_of(hass, entity_id) == STATE_ON)
     await _turn_off(hass, entity_id)
+    await wait_until(lambda: state_of(hass, entity_id) == STATE_OFF)
 
     sent = [obj["cmd"] for obj in fake_station.received if obj.get("cmd") in (1826, 1871)]
     assert sent == [1826, 1871]
