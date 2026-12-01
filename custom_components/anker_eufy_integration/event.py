@@ -61,6 +61,7 @@ from .const import (
     ARMING_EVENT_KEY,
     ATTR_AUTHENTICATED,
     ATTR_CHANGED_BY,
+    ATTR_PERSON_NAME,
     ATTR_STOP_SOURCE,
     ATTR_TRIGGERED_AT,
     DETECTION_EVENT_KEY,
@@ -181,6 +182,10 @@ class EufyDoorbellEvent(EufyPushAvailability, EufyDeviceEntity, EventEntity):
         when = detections.triggered_at(event)
         if when is not None:
             attributes[ATTR_TRIGGERED_AT] = when
+        if event.person_name and event.authenticated:
+            # The visitor the press names (named_press.py); never from a frame anyone on
+            # the LAN could forge.
+            attributes[ATTR_PERSON_NAME] = event.person_name
         self._trigger_event(DoorbellEventType.RING, attributes)
         self.async_write_ha_state()
 

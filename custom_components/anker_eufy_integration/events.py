@@ -126,6 +126,7 @@ from anker_eufy_security import (
     CloudProblem,
     ConnectionChanged,
     CredentialsRefreshed,
+    DetectionType,
     DeviceAlarmChanged,
     DevicesChanged,
     DisconnectCause,
@@ -149,7 +150,7 @@ from anker_eufy_security import (
     redact_serial,
 )
 
-from . import detections, errors, runtime
+from . import detections, errors, named_press, runtime
 from .const import CONNECTION_LOSS_GRACE_SECONDS, DOMAIN, EVENT_EUFY_HOME_SECURITY
 
 if TYPE_CHECKING:
@@ -232,6 +233,9 @@ class EventRouter:
         # Per occurrence (dedupe key), the highest detection rank dispatched to its
         # device's entities; the oldest is forgotten first.
         self._delivered_ranks: OrderedDict[str, int] = OrderedDict()
+        # The name each occurrence was identified with (named_press.py): one
+        # identification per visit and name, whichever push carried it.
+        self._identified: OrderedDict[str, str] = OrderedDict()
         entry.async_on_unload(self._async_cancel_pending_losses)
 
     def loss_pending(self, station_sn: str) -> bool:
@@ -559,6 +563,9 @@ class EventRouter:
                     # trigger frame and clip once the library has matched its recording.
                     # Not for a frame anyone on the LAN could forge.
                     self._matches.async_detection(coordinator.station, event)
+        if coordinator is not None:
+            # Before the drop rule: a press's cloud copy can be the first to carry the name.
+            self._dispatch_identification(event, coordinator)
         occurrence = event.dedupe_key
         upgrade = occurrence is not None and detections.is_kind_upgrade(
             event, self._delivered_ranks.get(occurrence)
@@ -584,6 +591,12 @@ class EventRouter:
             if event.device_sn in kinds and detections.device_event_consumed(
                 event.device_sn, kinds[event.device_sn], event
             ):
+                if self._already_identified(event):
+                    _LOGGER.debug(
+                        "Push for %s dropped: the visit is already identified by this name",
+                        redact_serial(event.device_sn),
+                    )
+                    return
                 _LOGGER.debug(
                     "Push for %s dispatched to its device entities%s",
                     redact_serial(event.device_sn),
@@ -625,12 +638,60 @@ class EventRouter:
             )
         self._fire_fallback(event, coordinator)
 
+    def _dispatch_identification(
+        self, event: SecurityEvent, coordinator: StationCoordinator
+    ) -> None:
+        """Identify the visitor a named doorbell press names (named_press.py), once per
+        visit and before the press itself is dispatched (the ring)."""
+        identity = named_press.identification(event)
+        if (
+            identity is None
+            or not identity.authenticated
+            or not self._consuming
+            or identity.device_sn is None
+        ):
+            return
+        kinds = detections.paired_device_kinds(coordinator.station)
+        if identity.device_sn not in kinds or not detections.device_event_consumed(
+            identity.device_sn, kinds[identity.device_sn], identity
+        ):
+            return
+        if self._already_identified(identity):
+            return
+        _LOGGER.debug(
+            "Press for %s names the visitor: identification dispatched",
+            redact_serial(identity.device_sn),
+        )
+        self._note_delivered(identity)
+        async_dispatcher_send(
+            self._hass,
+            detections.device_signal(self._entry.entry_id, identity.device_sn),
+            identity,
+        )
+
+    def _already_identified(self, event: SecurityEvent) -> bool:
+        """Whether ``event`` identifies a person its occurrence was already identified
+        as. Another name identifies again: the later recognition wins on every entity."""
+        key = event.dedupe_key
+        return (
+            key is not None
+            and event.detection is DetectionType.IDENTITY_PERSON
+            and event.person_name is not None
+            and self._identified.get(key) == event.person_name
+        )
+
     def _note_delivered(self, event: SecurityEvent) -> None:
-        """Remember the rank of a device detection dispatched for its occurrence."""
+        """Remember the rank of a device detection dispatched for its occurrence, and
+        the name it identified."""
         key = event.dedupe_key
         rank = detections.detection_rank(event)
         if key is None or rank is None:
             return
+        if event.detection is DetectionType.IDENTITY_PERSON and event.person_name:
+            self._identified[key] = event.person_name
+            self._identified.move_to_end(key)
+            while len(self._identified) > DELIVERED_OCCURRENCES:
+                self._identified.popitem(last=False)
         self._delivered_ranks[key] = max(rank, self._delivered_ranks.get(key, rank))
         self._delivered_ranks.move_to_end(key)
         while len(self._delivered_ranks) > DELIVERED_OCCURRENCES:

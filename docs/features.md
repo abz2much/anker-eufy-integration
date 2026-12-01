@@ -64,8 +64,9 @@ unrecognised person does not change it. The `detected_at` attribute gives the ti
 that detection, and the value survives a restart.
 
 The name comes from eufy's face recognition, so a person only appears here if eufy
-recognised them. A recognised name has not yet been seen on real hardware; the
-behaviour is covered by automated tests.
+recognised them, before or as they press the doorbell. A name from an older detection
+than the one shown (a late copy) does not replace it. Seen on real hardware (Video
+Doorbell E340 on a HomeBase 3). See [Who is at the door](usage.md#who-is-at-the-door).
 
 ## Packages
 
