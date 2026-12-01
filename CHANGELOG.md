@@ -5,6 +5,13 @@ All notable changes to this project. The project follows
 release may change entities, options or actions. From 0.1.0 on, release-please writes the
 entries from the conventional commits.
 
+## [0.8.22](https://github.com/abz2much/anker-eufy-integration/compare/v0.8.21...v0.8.22) (2026-12-01)
+
+
+### Bug Fixes
+
+* a doorbell press that names the visitor identifies them ([#57](https://github.com/abz2much/anker-eufy-integration/issues/57)) ([3075d4b](https://github.com/abz2much/anker-eufy-integration/commit/3075d4b2bd6eaaa1577da60eea3df3f362b92201))
+
 ## [0.8.21](https://github.com/abz2much/anker-eufy-integration/compare/v0.8.20...v0.8.21) (2026-11-30)
 
 
