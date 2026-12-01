@@ -137,6 +137,28 @@ kind, so an automation for "anything detected" triggers on it. A doorbell's fami
 member, loitering, radar and away-from-home events fire the event entity only; they are
 named from the eufy app and not yet seen on real hardware.
 
+### Who is at the door
+
+When eufy recognises a visitor, the doorbell's **Detection** event fires
+`identified_person` with a `person_name` attribute, and the **Last visitor** sensor
+shows the name.
+
+- A HomeBase 3 sends the name as soon as it recognises the face. When that happens only
+  as the bell is pressed, the name comes with the press: the Detection event fires
+  `identified_person` just before the ring, and the ring carries `person_name` too.
+- A visitor is identified once per visit, however many copies of the press arrive
+  (over the LAN and from the cloud). If the press names someone else than the earlier
+  recognition did, the later name is used on every entity.
+- Identifying from a press also turns the doorbell's **Person** sensor on, as for any
+  recognised person.
+- A name is only taken from a message Home Assistant can trust (the HomeBase's
+  encrypted session, or eufy's cloud). A press under the older static key, which
+  anyone on the network could forge, still rings but names nobody.
+- To announce who rang, trigger on the doorbell's ring and read its `person_name`, or
+  wait a few seconds for an `identified_person` from the Detection event.
+- Seen on real hardware: a Video Doorbell E340 on a HomeBase 3 sends the name over the
+  LAN, so cloud push is not needed for it.
+
 For a camera whose mode sends no detections (below), the **Recorded events** counter
 still rises with each recording: see [Automation triggers](#automation-triggers).
 
