@@ -60,7 +60,7 @@ _REQUIRED_MANIFEST_KEYS = (
 # requirement. These tests hold the rule locally, including the PEP 440 shape.
 # An exact pin: Home Assistant installs a requirement only when the installed
 # version does not satisfy it, so a wildcard never upgrades an existing install.
-_LIBRARY_REQUIREMENT = "anker-eufy-security==0.2.3"
+_LIBRARY_REQUIREMENT = "anker-eufy-security==0.2.4"
 _SANCTIONED_REQUIREMENTS = [_LIBRARY_REQUIREMENT]
 
 
@@ -683,8 +683,8 @@ def _option_texts(step: dict[str, Any], part: str) -> dict[str, str]:
     return {key: text for texts in step["sections"].values() for key, text in texts[part].items()}
 
 
-def test_the_options_flow_offers_exactly_its_seventeen_options() -> None:
-    """The entry's options are exactly these seventeen; a new one needs a deliberate change here.
+def test_the_options_flow_offers_exactly_its_nineteen_options() -> None:
+    """The entry's options are exactly these nineteen; a new one needs a deliberate change here.
 
     The detection hold (seconds) and the alarm safety-net timeout (minutes) default
     to 10. The mode-holds-detections repair shows by default. The live snapshot is
@@ -720,6 +720,8 @@ def test_the_options_flow_offers_exactly_its_seventeen_options() -> None:
         CONF_EVENT_HISTORY_DAYS,
         CONF_EVENT_VIDEOS,
         CONF_EXTRA_COUNTRIES,
+        CONF_FAST_ACTIVITY_POLL,
+        CONF_FAST_ACTIVITY_POLL_INTERVAL,
         CONF_FULL_RESOLUTION_CAPTURE,
         CONF_LIVE_SNAPSHOT,
         CONF_LIVE_VIEW_FORMAT,
@@ -730,6 +732,7 @@ def test_the_options_flow_offers_exactly_its_seventeen_options() -> None:
         CONF_SESSION_PROBE,
         CONF_STATION_SESSIONS,
         DEFAULT_EVENT_HISTORY_DAYS,
+        DEFAULT_FAST_ACTIVITY_POLL_SECONDS,
         DEFAULT_RECORD_LENGTH_SECONDS,
         DEFAULT_REFRESH_KEYFRAME,
         OPTIONS_SECTION_MORE_COUNTRIES,
@@ -749,6 +752,8 @@ def test_the_options_flow_offers_exactly_its_seventeen_options() -> None:
         CONF_DETECTION_HOLD,
         CONF_ALARM_TIMEOUT,
         CONF_MODE_HOLDS_DETECTIONS_REPAIR,
+        CONF_FAST_ACTIVITY_POLL,
+        CONF_FAST_ACTIVITY_POLL_INTERVAL,
         CONF_CAMERA_IMAGE,
         CONF_REFRESH_KEYFRAME,
         CONF_LIVE_SNAPSHOT,
@@ -766,7 +771,7 @@ def test_the_options_flow_offers_exactly_its_seventeen_options() -> None:
     ]
     keys = [str(key) for key in OPTIONS_SCHEMA.schema]
     assert keys == expected, (
-        f"the options schema offers {keys}; this entry has exactly seventeen options, and "
+        f"the options schema offers {keys}; this entry has exactly nineteen options, and "
         f"another one added here without a decision would ship unannounced"
     )
     assert [key for keys in OPTIONS_SECTIONS.values() for key in keys] == expected, (
@@ -776,6 +781,8 @@ def test_the_options_flow_offers_exactly_its_seventeen_options() -> None:
         hold,
         timeout,
         repair,
+        fast_enabled,
+        fast_interval,
         camera_image,
         refresh_keyframe,
         live,
@@ -807,6 +814,8 @@ def test_the_options_flow_offers_exactly_its_seventeen_options() -> None:
     assert hold.default() == 10, "the detection hold does not default to 10 s"
     assert timeout.default() == 10, "the alarm timeout does not default to 10 min"
     assert repair.default() is True, "the mode-holds-detections repair shows by default"
+    assert fast_enabled.default() is False, "fast polling must be opt-in"
+    assert fast_interval.default() == DEFAULT_FAST_ACTIVITY_POLL_SECONDS == 10
     assert camera_image.default() == "hd", (
         "the camera image does not default to hd, the library's suggested configuration"
     )

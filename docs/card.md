@@ -217,7 +217,7 @@ the card never wakes a camera for it. Live view opens only on a press and ends:
       list does not. A tab hidden for more than 60 s ends it too (`Stopped while the page was hidden`; Play
       again starts it anew).
     - When the HomeBase stops sending early (an error, or a recording that changes its video format part-way:
-      `The recording changes its video format here; Save it to watch the rest`), what arrived keeps playing and
+      `The recording changes its video format here; play the rest in the eufy app`), what arrived keeps playing and
       the message shows when the video stops. A lost connection to Home Assistant shows `Connection lost` the
       same way. With every session in use Play shows `All sessions to the HomeBase are in use`. A recording
       protected by the eufy app's Local Advanced Encryption is refused at once with how to turn it off.
@@ -225,8 +225,10 @@ the card never wakes a camera for it. Live view opens only on a press and ends:
   - **Save** copies the recording from the HomeBase into the history folder (5–10 s, one at a time) and marks the
     row Saved; it then plays from there and stays in the history. A recording protected by Local Advanced
     Encryption is not saved: `Protected by Local Advanced Encryption` shows, and how to turn it off in the eufy app
-    shows under its row (until the list is refreshed or a later Save of that row ends otherwise). Play and Save keep working on a row while the
-    list stays open, also on a HomeBase 2. A standalone camera has no Station sub-tab.
+    shows under its row (until the list is refreshed or a later Save of that row ends otherwise). A recording whose
+    video format changes part-way is not saved either; the message says to play it in the eufy app. Play and Save
+    keep working on a row while the list stays open, also on a HomeBase 2. A standalone camera has no Station
+    sub-tab.
   - Files come from the integration's history in HA's media folder (`Media › anker_eufy_integration › <camera name>`).
     A missing folder (history off, or nothing saved yet) reads as empty.
 - **Settings:** the camera device's settings (its `select`, `number`, `switch` and `light` entities), so a new
@@ -314,3 +316,10 @@ the card never wakes a camera for it. Live view opens only on a press and ends:
   too (or none within 10 s) the view goes on over HLS, and the first session stays open until HLS answers (HA's
   stream then holds the camera, or HLS failed), so the camera is not closed and woken again in between. Once per
   view; the countdown runs on and no message is shown.
+- When the WebRTC player reports nothing within 12 s of its start, the view goes on over HLS the same way, the
+  WebRTC session kept until HLS's first answer. This happens when the browser has no direct path to Home Assistant's
+  WebRTC server and no TURN relay (Home Assistant reached through a tunnel or a proxy, such as a Cloudflare Tunnel):
+  the session is set up, but no video arrives. Whichever shows video first plays and the other one is closed. On a
+  hidden page (a continuous view) HLS waits until the page is shown. A WebRTC player that reports neither video nor
+  sound (it could not connect, or the browser has no WebRTC) gets HLS at once, without a second WebRTC session. The
+  view still ends when no picture arrives within 60 s.

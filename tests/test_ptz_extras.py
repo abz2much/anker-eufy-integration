@@ -20,6 +20,7 @@ from typing import Any, Final
 import pytest
 from anker_eufy_security import EufySecurity
 from anker_eufy_security.testing import FakeCloud, FakeStation, camera_device
+from anker_eufy_security.testing.station import request_params
 from conftest import entity_id_for, set_up_warm
 from homeassistant.components.button import DOMAIN as BUTTON_DOMAIN
 from homeassistant.components.button import SERVICE_PRESS
@@ -101,7 +102,7 @@ async def test_calibrate_sends_6251_on_the_cameras_channel(
     sent = _commands(fake_station, 6251)
     assert len(sent) == 1
     assert sent[0]["mChannel"] == _S340_CHANNEL
-    assert sent[0]["payload"] == {"res": 0}
+    assert request_params(sent[0]) == {"res": 0}
     await _unload(hass, entry)
 
 

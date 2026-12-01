@@ -20,6 +20,7 @@ from typing import Any, Final
 import pytest
 from anker_eufy_security import EufySecurity
 from anker_eufy_security.testing import SYNTHETIC, FakeCloud, FakeStation, camera_device
+from anker_eufy_security.testing.station import request_params
 from conftest import entity_id_for, set_up_warm, state_of
 from homeassistant.components.select import ATTR_OPTION, ATTR_OPTIONS, SERVICE_SELECT_OPTION
 from homeassistant.components.select import DOMAIN as SELECT_DOMAIN
@@ -64,7 +65,7 @@ async def _unload(hass: HomeAssistant, entry: MockConfigEntry) -> None:
 
 def _writes(station: FakeStation) -> list[tuple[int, int, dict[str, Any]]]:
     return [
-        (obj["cmd"], obj["mChannel"], obj["payload"])
+        (obj["cmd"], obj["mChannel"], request_params(obj))
         for obj in station.received
         if obj.get("cmd") in (1277, 6252)
     ]
