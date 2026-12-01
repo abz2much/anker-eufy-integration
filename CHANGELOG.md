@@ -5,6 +5,13 @@ All notable changes to this project. The project follows
 release may change entities, options or actions. From 0.1.0 on, release-please writes the
 entries from the conventional commits.
 
+## [0.8.23](https://github.com/abz2much/anker-eufy-integration/compare/v0.8.22...v0.8.23) (2026-12-01)
+
+
+### Features
+
+* upstream sync (activity events, card HLS fallback, UNDEFINED) and library 0.2.4 ([#59](https://github.com/abz2much/anker-eufy-integration/issues/59)) ([349b1e5](https://github.com/abz2much/anker-eufy-integration/commit/349b1e5c03b764b6e13fe388412af19532636155))
+
 ## [0.8.22](https://github.com/abz2much/anker-eufy-integration/compare/v0.8.21...v0.8.22) (2026-12-01)
 
 
