@@ -25,13 +25,14 @@ dev = [
     # The `timeout` option below; pytest-homeassistant does not bring it.
     "pytest-timeout",
     # The test harness installs no component requirements: HA's camera component imports
-    # turbojpeg and `stream` imports PyAV. Same pins as HA 2026.11.0's manifests; test-only,
-    # Home Assistant brings both itself.
+    # turbojpeg and `stream` imports PyAV. PyTurboJPEG as HA 2026.11.0's manifests; av 19.0.2,
+    # as HA's next release, because 19.0.0 was yanked (a double free decoding audio).
+    # Test-only: Home Assistant brings both itself.
     "PyTurboJPEG==1.8.3",
-    "av==19.0.0",
+    "av==19.0.2",
     # The library, at the manifest's pin. Editable from the sibling checkout via
     # [tool.uv.sources]; CI installs the PyPI release instead (.github/workflows/ci.yml).
-    "anker-eufy-security==0.2.4",
+    "anker-eufy-security==0.2.5",
     "ruff",
     "mypy",
 ]
