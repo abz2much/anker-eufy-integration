@@ -5,6 +5,13 @@ All notable changes to this project. The project follows
 release may change entities, options or actions. From 0.1.0 on, release-please writes the
 entries from the conventional commits.
 
+## [0.8.24](https://github.com/abz2much/anker-eufy-integration/compare/v0.8.23...v0.8.24) (2026-12-02)
+
+
+### Bug Fixes
+
+* pin anker-eufy-security 0.2.5 (a siren a HomeBase alarm sounds reads on) ([#61](https://github.com/abz2much/anker-eufy-integration/issues/61)) ([fb6911f](https://github.com/abz2much/anker-eufy-integration/commit/fb6911f3f1b170866ef8158955dca0f5c0555a93))
+
 ## [0.8.23](https://github.com/abz2much/anker-eufy-integration/compare/v0.8.22...v0.8.23) (2026-12-01)
 
 
