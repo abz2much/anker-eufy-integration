@@ -56,10 +56,10 @@ explains their fix.
 | Issue | Meaning | Fix |
 |---|---|---|
 | <a id="repair-session-replaced"></a>eufy ended Home Assistant's session | another client signed in with the same account | **Fix**, which signs the other client out; see [network.md](network.md#eufy-account) |
-| <a id="repair-login-limited"></a>eufy is refusing sign-ins | a sign-in was needed and eufy refused it | wait until the time it names; each early attempt can restart the wait. It clears at that time, or at the next start of the integration that needs no sign-in |
+| <a id="repair-login-limited"></a>eufy is refusing sign-ins | a sign-in was needed and eufy refused it | wait until the time it names (when it names none, wait a while before any sign-in); each early attempt can restart the wait. It clears at that time, or at the next start of the integration that needs no sign-in |
 | <a id="repair-login-budget"></a>Home Assistant is holding back eufy sign-ins | the integration's own limit of 3 sign-ins per 6 hours on one eufy cluster is used up; every sign-in country on that cluster, extra countries included, counts against it | wait until the time it names; it clears then, or at the next start that needs no sign-in |
 | <a id="repair-key-rejected"></a>A station rejects its key | the station refused its key after one refetch | **Fix** allows one more key fetch |
-| <a id="repair-credentials-refreshed"></a>Fetched the key again | the key was refreshed; information only | dismiss |
+| <a id="repair-credentials-refreshed"></a>Fetched the key again | the key was refreshed; information only (the variant "with a sign-in" used one eufy sign-in) | dismiss |
 | <a id="repair-account-id-mismatch"></a>HomeBase stamps its events with another eufy account | commands may be ignored | check that the account is the owner or the owner shared the HomeBase with it |
 | <a id="repair-cipher-unavailable"></a>eufy has no key for a station | eufy holds no key for the key number the station uses, so it cannot connect; its entities are unavailable | in the eufy app, on the owner's account, check the station is there and shared with this account, then reload; asked again at most once an hour otherwise |
 | <a id="repair-cipher-key-missing"></a>eufy sends no key for a station | eufy answers for the key number the station uses but without the key, so it cannot connect; its entities are unavailable; signing in does not help | reload; asked again at most once an hour otherwise. If it stays, open an issue with the diagnostics download |
