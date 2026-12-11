@@ -1,7 +1,7 @@
 """The E340 (T8214) doorbell's siren.
 
-The eufy app offers the T8214 no alarm button, so the library's alarm table has no
-entry for it and the camera siren platform gives it none. Its siren was proven on
+The camera siren platform gives the T8214 none, even though the library's alarm
+table now has an entry for it (untested on hardware). Its siren was proven on
 hardware with SET_DEVS_TONE_FILE (1202) on the doorbell's channel: the value is the
 seconds to sound, 0 stops it. It is sent in the library's legacy scalar form
 (``StationSession.async_send_ecb_scalar``) over the local P2P session.
@@ -21,27 +21,25 @@ from homeassistant.helpers.event import async_call_later
 
 from anker_eufy_security import EufySecurityError
 
-from . import detections, errors
+from . import errors
 from .const import DOMAIN, SIREN_KEY
 from .coordinator import StationCoordinator
+from .detections import DOORBELL_SIREN_MODELS
 from .entity import EufyDeviceEntity, EufyPushAvailability
 
-DOORBELL_SIREN_MODELS: Final = frozenset({"T8214"})
 SET_DEVS_TONE_FILE: Final = 1202
 DEFAULT_SECONDS: Final = 10
 MAX_SECONDS: Final = 30
 
 
 def doorbell_sirens(coordinator: StationCoordinator) -> list[EufyDoorbellSiren]:
-    """A siren for each paired E340 doorbell that has no siren from the alarm table."""
+    """A siren for each paired E340 doorbell."""
     station = coordinator.station
-    covered = detections.siren_serials(station)
     return [
         EufyDoorbellSiren(coordinator, device.device_sn, device.channel)
         for device in station.devices
         if device.device_sn[:5] in DOORBELL_SIREN_MODELS
         and device.device_sn != station.serial
-        and device.device_sn not in covered
         and device.channel is not None
     ]
 

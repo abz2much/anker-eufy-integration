@@ -75,6 +75,10 @@ DETECTION_ENTITY_KINDS: Final[frozenset[DeviceKind]] = frozenset(
 # The eufy app's product category under which every model gets a camera card and live
 # view, whatever its kind (a video smart lock: kind LOCK).
 CAMERA_CATEGORY: Final = "Camera"
+
+# Doorbells that keep their own siren (doorbell_siren.py, proven on hardware) even
+# where the library's alarm table now offers one.
+DOORBELL_SIREN_MODELS: Final = frozenset({"T8214"})
 MOTION_SENSOR_CATEGORY: Final = "MotionSensor"
 
 # Each detection the event entity fires, and the event type it fires. The dog
@@ -334,11 +338,14 @@ def device_siren_alarms(station: Station) -> dict[str, tuple[DeviceAlarm, ...]]:
     Any device the library offers at least one alarm for (its alarm table follows the
     eufy app's alarm button: cameras, and siren accessories such as the T8970). A
     station's own serial only when it is standalone: the library sends a HomeBase's own
-    device alarm as its station siren, which is the HomeBase siren's.
+    device alarm as its station siren, which is the HomeBase siren's. Never a
+    ``DOORBELL_SIREN_MODELS`` doorbell: it keeps its own siren.
     """
     offered: dict[str, tuple[DeviceAlarm, ...]] = {}
     for serial in paired_device_kinds(station):
         if serial == station.serial and not station.is_standalone:
+            continue
+        if serial[:5] in DOORBELL_SIREN_MODELS:
             continue
         if alarms := station.device_alarms(serial):
             offered[serial] = alarms

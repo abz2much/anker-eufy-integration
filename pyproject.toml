@@ -32,7 +32,7 @@ dev = [
     "av==19.0.2",
     # The library, at the manifest's pin. Editable from the sibling checkout via
     # [tool.uv.sources]; CI installs the PyPI release instead (.github/workflows/ci.yml).
-    "anker-eufy-security==0.2.5",
+    "anker-eufy-security==0.2.6",
     "ruff",
     "mypy",
 ]
