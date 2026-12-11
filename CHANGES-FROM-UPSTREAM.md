@@ -7,7 +7,8 @@ Anker eufy Integration is based on
 versions: upstream changes are brought in only when chosen
 ([docs/upstream-sync.md](docs/upstream-sync.md)).
 
-Last synced upstream commit: `2a76edf`.
+Last synced upstream commit: `2a76edf` (everything up to it). Upstream commits after it
+are brought in one at a time: only those named in the table below are in.
 
 | Change | Files | Path | Source | Licence |
 |---|---|---|---|---|
@@ -53,3 +54,4 @@ that repository's CHANGES-FROM-UPSTREAM.md.
 | **Ported from upstream #237 (b2565c9)**: a recording cut at a video-format change points at the eufy app instead of Save (Save stops at the same point). | `frontend/anker-eufy-camera-card.js`, `docs/card.md`, `tests/test_card_contract.py` | Local | alaraun/homeassistant-eufy-home-security #237 | MIT |
 | **Ported from upstream #242 (a8cbe8b)**: the camera card starts HLS beside a WebRTC player that has reported nothing 12 s after it was attached (no direct path to HA and no TURN relay, e.g. behind a tunnel), or at once on a report with neither video nor audio; whichever shows video first plays. Not covered by automated tests (no browser harness; upstream has none either). Card version is ours (2026.12.01-1). | `frontend/anker-eufy-camera-card.js`, `docs/card.md`, `docs/network.md` | Local | alaraun/homeassistant-eufy-home-security #242 | MIT |
 | **Ported from upstream #167 (91937e5)**: Motion Activity and Recording Activity event entities per paired device, fired when the library reports a rise of its detected-events or recorded-events counter (event type `counted`, with `count` and `observed_at`), routed only inside the consuming window and only for a device paired to the reporting station; and the Camera activity polling options (off by default; 1-44 s, 10 s default, instead of 45 s for stations not reached on demand). Merged into our options (now nineteen, in seven sections). | `const.py`, `config_flow.py`, `coordinator.py`, `detections.py`, `entity.py`, `event.py`, `events.py`, `sensor.py`, `strings.json`, `translations/en.json`, `docs/usage.md`, `docs/troubleshooting.md`, tests (`test_event.py`, `test_coordinator.py`, `test_options_flow.py`, `test_packaging.py`) | Local P2P | alaraun/homeassistant-eufy-home-security #167 | MIT |
+| **Ported from upstream #229 (ea65928)**: the recording-match unload test ignores asyncio's slow-callback warning ("Executing ..."), which a loaded runner logs at random; any other warning still fails it. Test only. | `tests/test_recording_match.py` | n/a | Ported from upstream #229 (ea65928) | MIT |
