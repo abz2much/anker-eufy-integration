@@ -5,6 +5,30 @@ All notable changes to this project. The project follows
 release may change entities, options or actions. From 0.1.0 on, release-please writes the
 entries from the conventional commits.
 
+## [0.8.25](https://github.com/abz2much/anker-eufy-integration/compare/v0.8.24...v0.8.25) (2026-12-11)
+
+
+### Features
+
+* **card:** a doorbell ring starts the timed live view ([d2e293d](https://github.com/abz2much/anker-eufy-integration/commit/d2e293d6b99f62cef908965f783b39f7889c858b))
+* **events:** a firmware change in eufy's device list reloads the entry (upstream [#254](https://github.com/abz2much/anker-eufy-integration/issues/254)) ([91f135a](https://github.com/abz2much/anker-eufy-integration/commit/91f135aa2e31a11972b374336bb29485f5c2956e))
+* **images:** keep the event image and raise a repair under Video Encryption ([8750505](https://github.com/abz2much/anker-eufy-integration/commit/875050556087e95adec407d64f49fe0d930d4ad4))
+* **repairs:** every repair links its troubleshooting entry ([bf4f2c3](https://github.com/abz2much/anker-eufy-integration/commit/bf4f2c39bafe4a212dfd6dc0f7aaef397fcdb352))
+* **sensor:** a T8970 siren's battery voltage (upstream [#280](https://github.com/abz2much/anker-eufy-integration/issues/280)) ([e36d123](https://github.com/abz2much/anker-eufy-integration/commit/e36d1236fb9ed538397abf93e60d88b8a38a5116))
+* **siren:** opt-in repeated alarm test for accessory sirens (upstream [#260](https://github.com/abz2much/anker-eufy-integration/issues/260)) ([9b9eae2](https://github.com/abz2much/anker-eufy-integration/commit/9b9eae2ff19faf60ed0c21f837d755a6757637db))
+
+
+### Bug Fixes
+
+* **devices:** settings the library renamed keep their rows (upstream [#254](https://github.com/abz2much/anker-eufy-integration/issues/254)) ([4786b8f](https://github.com/abz2much/anker-eufy-integration/commit/4786b8f5edce6549d9383479dbcc8b479a06c09a))
+* **images:** every Video Encryption picture raises its repair (library 0.2.6) ([951301c](https://github.com/abz2much/anker-eufy-integration/commit/951301c8b45e18251c47500b6a6eeec8ab52c852))
+* **images:** media caps sit above the library's live-open and stop waits (upstream [#279](https://github.com/abz2much/anker-eufy-integration/issues/279)) ([c48eaaa](https://github.com/abz2much/anker-eufy-integration/commit/c48eaaa3afdf120f95482288c7e226d790362f93))
+* keep the E340 siren's registry row across restarts ([b9b848d](https://github.com/abz2much/anker-eufy-integration/commit/b9b848daba68271f2513aadd9082ebff7f6bf714))
+* leave out a repeated audio DTS instead of aborting a recording play ([7b87bd7](https://github.com/abz2much/anker-eufy-integration/commit/7b87bd71c1bb0f6c4c288acb2f9c4efd450632eb))
+* owe a standalone camera's event thumbnail before its live capture ([6ac2b00](https://github.com/abz2much/anker-eufy-integration/commit/6ac2b0086a1635da0a22834f637492e134642390))
+* **repairs:** key repairs worded for battery cameras and doorbells too (upstream [#254](https://github.com/abz2much/anker-eufy-integration/issues/254)) ([fbe2dda](https://github.com/abz2much/anker-eufy-integration/commit/fbe2dda91901e805a275569b9d689db33146dfda))
+* require anker-eufy-security 0.2.6 and keep the E340's own siren ([81c5cbc](https://github.com/abz2much/anker-eufy-integration/commit/81c5cbc3ab3d1f6dda6650ad81f943e3ff6e1219))
+
 ## [0.8.24](https://github.com/abz2much/anker-eufy-integration/compare/v0.8.23...v0.8.24) (2026-12-02)
 
 
