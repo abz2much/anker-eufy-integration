@@ -45,7 +45,6 @@ from conftest import (
     setting_param,
     setup_entry,
     state_of,
-    v8_stills_raise_video_encrypted,
     wait_until,
 )
 from homeassistant.components.camera import async_get_image, async_get_stream_source
@@ -1108,7 +1107,6 @@ async def test_a_video_encrypted_detection_still_keeps_the_image_and_raises_a_re
 ):
     """A detection still under Video Encryption: nothing shown, not asked again, one
     repair for the camera, withdrawn at unload."""
-    v8_stills_raise_video_encrypted(monkeypatch)
     entry = await set_up_warm(hass, seed_warm_cache, options=_thumbnail_mode())
     manager = entry.runtime_data.snapshots
     t = now_ms() - 3000

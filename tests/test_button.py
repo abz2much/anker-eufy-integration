@@ -43,7 +43,6 @@ from conftest import (
     set_up_warm,
     setup_entry,
     state_of,
-    v8_stills_raise_video_encrypted,
     wait_until,
 )
 from homeassistant.components.alarm_control_panel import DOMAIN as ALARM_DOMAIN
@@ -690,7 +689,6 @@ async def test_a_video_encrypted_thumbnail_keeps_the_image_and_raises_one_repair
 ) -> None:
     """A refreshed thumbnail under Video Encryption keeps the shown image and raises one
     WARNING repair for the camera; a later JPEG thumbnail withdraws it, so does unload."""
-    v8_stills_raise_video_encrypted(monkeypatch)
     _seed_recordings(fake_station)
     fake_station.images[WANTED_THUMB] = V8_STILL
     entry = await set_up_warm(hass, seed_warm_cache, options={CONF_CAMERA_IMAGE: "thumbnail"})
