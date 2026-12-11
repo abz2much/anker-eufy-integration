@@ -30,7 +30,11 @@ from anker_eufy_security import (
     FrameCipher,
     PushMessageType,
     SecurityEvent,
+    Station,
     StationClaims,
+    StillFormat,
+    UnsupportedError,
+    VideoEncryptedPictureError,
     entity_unique_id,
 )
 from anker_eufy_security import station as station_module
@@ -655,3 +659,25 @@ def alarm_changed(
         duration_s=0,
         stop_source=stop_source,
     )
+
+
+def v8_stills_raise_video_encrypted(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make ``Station.async_camera_image`` and ``async_event_image`` raise
+    ``VideoEncryptedPictureError`` for a V8 still, as upstream's library 0.4.24 does.
+
+    anker-eufy-security 0.2.5 raises a plain ``UnsupportedError`` (``... is not a JPEG
+    (v8_eufysecurity)``) there, so without a library change those two calls raise no
+    Video Encryption repair; this drives the integration's handling of the subclass.
+    """
+    for name in ("async_camera_image", "async_event_image"):
+        orig = getattr(Station, name)
+
+        async def raising(self: Station, *args: Any, _orig: Any = orig, **kw: Any) -> Any:
+            try:
+                return await _orig(self, *args, **kw)
+            except UnsupportedError as err:
+                if type(err) is UnsupportedError and str(err).endswith(f"({StillFormat.V8})"):
+                    raise VideoEncryptedPictureError(str(err)) from err
+                raise
+
+        monkeypatch.setattr(Station, name, raising)
