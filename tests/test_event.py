@@ -1083,15 +1083,15 @@ async def test_a_ring_in_the_session_of_a_face_detection_still_rings(
     await _unload(hass, entry)
 
 
-async def test_a_second_press_3_s_later_in_the_same_session_rings_again(
+async def test_a_second_press_3_s_later_in_one_visit_rings_again(
     hass: HomeAssistant,
     fake_station: FakeStation,
     built_clients: list[EufySecurity],
     seed_warm_cache: Callable[..., None],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A face detection, then two presses 3 s apart, all in one session: two rings.
-    Home Assistant fires one event per device event; only copies of one press merge."""
+    """A face detection, then two presses 3 s apart: two rings. The E340 gives each
+    press its own session (the event's own time); only copies of one press merge."""
     original = detections.has_doorbell_entity
 
     def rings(serial: str) -> bool:
@@ -1109,12 +1109,12 @@ async def test_a_second_press_3_s_later_in_the_same_session_rings_again(
         fake_station, DetectionType.PERSON, trigger_time=1_700_000_000_000, session_id="s-1"
     )
     await wait_until(lambda: len(detection_states) == 1)
-    for trigger_time in (1_700_000_006_000, 1_700_000_009_000):
+    for trigger_time, session_id in ((1_700_000_006_000, "s-2"), (1_700_000_009_000, "s-3")):
         _push_session_event(
             fake_station,
             DetectionType.DOORBELL_PRESS,
             trigger_time=trigger_time,
-            session_id="s-1",
+            session_id=session_id,
         )
     await wait_until(lambda: len(ring_states) == 2 or deduplicator.dropped_duplicates > 0)
     await hass.async_block_till_done()
@@ -1380,7 +1380,7 @@ async def test_dedupe_a_p2p_and_a_cloud_copy_of_one_detection_fire_one_event(
             "payload": base64.b64encode(json.dumps(inner).encode()).decode(),
         }
     )
-    assert cloud.dedupe_key == "unique:0123456789abcdef0123456789abcdef:detection"
+    assert cloud.dedupe_key == "unique:0123456789abcdef0123456789abcdef"
     eufy._on_push(cloud)  # the FCM listener's own entry point
     await wait_until(lambda: deduplicator.dropped_duplicates == 1)
     await hass.async_block_till_done()
