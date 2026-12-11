@@ -46,7 +46,7 @@ from custom_components.anker_eufy_integration.const import (
     CAMERA_KEY,
     CAPTURE_LIVE_IMAGE_KEY,
     CONF_FULL_RESOLUTION_CAPTURE,
-    LIVE_SNAPSHOT_TIMEOUT_SECONDS,
+    LIVE_IMAGE_TIMEOUT_SECONDS,
     OPTIONS_SECTION_CAMERA_IMAGES,
     OPTIONS_STEP_INIT,
 )
@@ -174,7 +174,7 @@ async def test_only_a_full_resolution_capture_gets_the_librarys_hold_on_top_of_t
     """A library call slower than the live cap fails off and lands on; past the live cap
     plus the library's hold it fails on too. A failure keeps no image."""
     caplog.set_level(logging.DEBUG, logger=_LOGGER)
-    monkeypatch.setattr(snapshots, "LIVE_SNAPSHOT_TIMEOUT_SECONDS", 0.3)
+    monkeypatch.setattr(snapshots, "LIVE_IMAGE_TIMEOUT_SECONDS", 0.3)
     monkeypatch.setattr(snapshots, "FULL_RESOLUTION_TIMEOUT", 1.5)
     entry = await set_up_warm(hass, seed_warm_cache, options={CONF_FULL_RESOLUTION_CAPTURE: full})
     manager = entry.runtime_data.snapshots
@@ -189,11 +189,9 @@ async def test_only_a_full_resolution_capture_gets_the_librarys_hold_on_top_of_t
 
 
 def test_the_capture_cap_adds_the_librarys_full_resolution_hold_only_when_asked() -> None:
-    """At the real constants: the plain live cap, plus the library's longest hold."""
-    assert snapshots.capture_timeout(False) == LIVE_SNAPSHOT_TIMEOUT_SECONDS == 30
-    assert snapshots.capture_timeout(True) == LIVE_SNAPSHOT_TIMEOUT_SECONDS + (
-        FULL_RESOLUTION_TIMEOUT
-    )
+    """At the real constants: the plain live image cap, plus the library's longest hold."""
+    assert snapshots.capture_timeout(False) == LIVE_IMAGE_TIMEOUT_SECONDS == 112
+    assert snapshots.capture_timeout(True) == LIVE_IMAGE_TIMEOUT_SECONDS + FULL_RESOLUTION_TIMEOUT
 
 
 def test_the_option_text_names_the_librarys_longest_hold() -> None:
