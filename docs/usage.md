@@ -3,13 +3,15 @@
 ## Options
 
 **Settings → Devices & services → Anker eufy Integration → Configure**. The options
-sit in seven collapsible sections.
+sit in eight collapsible sections.
 
 | Section | Option | Default | Description |
 |---|---|---|---|
 | Detections and alarm | Detection hold (seconds) | 10 | 5–300. How long a detection sensor stays on; the HomeBase never reports a detection's end |
 | | Alarm safety-net timeout (minutes) | 10 | 1–60. Ends Triggered or Pending if the HomeBase never reports the alarm's end |
 | | Repair when a security mode holds detections back | On | The repair naming cameras whose detections the security mode in force holds back. Off removes it and raises none; each camera's **Detections in current mode** sensor still shows it. See [Detections in the security mode](#detections-in-the-security-mode) |
+| Accessory sirens | Repeat accessory alarm tests | Off | Turning on an accessory's **Siren** (its alarm is the short alarm test, such as a T8970) repeats that test for a set time and accepts a `duration`; the sound stays intermittent. Reported to work on a T8970, not tested here. See [Sirens](#sirens) |
+| | Repeated alarm test length (seconds) | 60 | 1–180. How long the test repeats when turned on without a `duration` |
 | Camera activity polling | Enable fast camera activity polling | Off | Check camera activity more frequently; see [Optional faster camera activity polling](#optional-faster-camera-activity-polling) |
 | | Activity polling interval (seconds) | 10 | 1–44 seconds when enabled; HomeBases and continuously connected standalone cameras |
 | Camera images | Event image | Thumbnail, then HD | What a detection and **Refresh event image** show; see [Camera images](#camera-images) |
@@ -73,6 +75,19 @@ reloads the integration.
     detection's siren) and after a restart, every alarm the camera offers.
   - Tested on a T8170 behind a HomeBase 3 (sound: start and stop confirmed); the state
     and the other models follow the eufy app, not tested here.
+  - **Repeat accessory alarm tests** (option, off by default): for a device whose only
+    alarm is the eufy app's short alarm test (a siren or sensor accessory such as the
+    T8970), turning its Siren on repeats that test every 3 seconds for `duration` seconds
+    (1–180; another value is refused and nothing is sent), or the option's length (60 s
+    by default) without one. The sound stays intermittent: each test sounds for a few
+    seconds. The siren is on from the first test until the repeat ends, between the tests
+    too; `managed_alarm_ends_at` gives its end. Turning it on again while it runs changes
+    nothing. Turning it off ends it with one stop. An options change, a reload or a
+    restart ends a running repeat without a stop, so the last test sounds out (a few
+    seconds). One repeat runs per station at a time: turning on another accessory's on
+    the same station meanwhile fails with an error. A repeat that ends on an error logs a
+    warning. Reported to work by a user with a T8970 behind a HomeBase 2; not tested
+    here.
 - **Siren** of a HomeBase: the HomeBase's own siren, where the library sounds its model
   (tested on a T8030).
   - On while the HomeBase alarms, whoever started the alarm. It is not read again after

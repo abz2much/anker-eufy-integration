@@ -683,11 +683,12 @@ def _option_texts(step: dict[str, Any], part: str) -> dict[str, str]:
     return {key: text for texts in step["sections"].values() for key, text in texts[part].items()}
 
 
-def test_the_options_flow_offers_exactly_its_nineteen_options() -> None:
-    """The entry's options are exactly these nineteen; a new one needs a deliberate change here.
+def test_the_options_flow_offers_exactly_its_twenty_one_options() -> None:
+    """The entry's options are exactly these twenty-one; a new one needs a deliberate change.
 
     The detection hold (seconds) and the alarm safety-net timeout (minutes) default
-    to 10. The mode-holds-detections repair shows by default. The live snapshot is
+    to 10. The mode-holds-detections repair shows by default. Repeated accessory alarm
+    tests are off by default (not tested on hardware), 60 s long when on. The live snapshot is
     off by default: a live keyframe wakes a battery camera. So is the full-resolution
     capture, which keeps the camera awake longer. The camera image defaults
     to hd, the library's suggested configuration.
@@ -728,6 +729,8 @@ def test_the_options_flow_offers_exactly_its_nineteen_options() -> None:
         CONF_MODE_HOLDS_DETECTIONS_REPAIR,
         CONF_RECORD_LENGTH,
         CONF_REFRESH_KEYFRAME,
+        CONF_REPEAT_ALARM_TEST,
+        CONF_REPEAT_ALARM_TEST_DURATION,
         CONF_SCAN_REGIONS,
         CONF_SESSION_PROBE,
         CONF_STATION_SESSIONS,
@@ -735,6 +738,8 @@ def test_the_options_flow_offers_exactly_its_nineteen_options() -> None:
         DEFAULT_FAST_ACTIVITY_POLL_SECONDS,
         DEFAULT_RECORD_LENGTH_SECONDS,
         DEFAULT_REFRESH_KEYFRAME,
+        DEFAULT_REPEAT_ALARM_TEST_SECONDS,
+        OPTIONS_SECTION_ACCESSORY_SIRENS,
         OPTIONS_SECTION_MORE_COUNTRIES,
         OPTIONS_STEP_INIT,
     )
@@ -752,6 +757,8 @@ def test_the_options_flow_offers_exactly_its_nineteen_options() -> None:
         CONF_DETECTION_HOLD,
         CONF_ALARM_TIMEOUT,
         CONF_MODE_HOLDS_DETECTIONS_REPAIR,
+        CONF_REPEAT_ALARM_TEST,
+        CONF_REPEAT_ALARM_TEST_DURATION,
         CONF_FAST_ACTIVITY_POLL,
         CONF_FAST_ACTIVITY_POLL_INTERVAL,
         CONF_CAMERA_IMAGE,
@@ -771,7 +778,7 @@ def test_the_options_flow_offers_exactly_its_nineteen_options() -> None:
     ]
     keys = [str(key) for key in OPTIONS_SCHEMA.schema]
     assert keys == expected, (
-        f"the options schema offers {keys}; this entry has exactly nineteen options, and "
+        f"the options schema offers {keys}; this entry has exactly twenty-one options, and "
         f"another one added here without a decision would ship unannounced"
     )
     assert [key for keys in OPTIONS_SECTIONS.values() for key in keys] == expected, (
@@ -781,6 +788,8 @@ def test_the_options_flow_offers_exactly_its_nineteen_options() -> None:
         hold,
         timeout,
         repair,
+        repeat,
+        repeat_seconds,
         fast_enabled,
         fast_interval,
         camera_image,
@@ -814,6 +823,8 @@ def test_the_options_flow_offers_exactly_its_nineteen_options() -> None:
     assert hold.default() == 10, "the detection hold does not default to 10 s"
     assert timeout.default() == 10, "the alarm timeout does not default to 10 min"
     assert repair.default() is True, "the mode-holds-detections repair shows by default"
+    assert repeat.default() is False, "repeated alarm tests are not tested on hardware: opt-in"
+    assert repeat_seconds.default() == DEFAULT_REPEAT_ALARM_TEST_SECONDS == 60
     assert fast_enabled.default() is False, "fast polling must be opt-in"
     assert fast_interval.default() == DEFAULT_FAST_ACTIVITY_POLL_SECONDS == 10
     assert camera_image.default() == "hd", (
@@ -851,6 +862,20 @@ def test_the_options_flow_offers_exactly_its_nineteen_options() -> None:
         assert "session" in more_countries["description"], (
             f"{path.name}: the extra countries section does not warn that it can end a session"
         )
+        sirens = step["sections"][OPTIONS_SECTION_ACCESSORY_SIRENS]
+        sirens_text = " ".join(
+            (sirens["description"], *sirens["data_description"].values())
+        ).lower()
+        for fact in (
+            "no lasting alarm",
+            "repeats the short test",
+            "stops and starts",
+            "t8970",
+            "not verified",
+        ):
+            assert fact in sirens_text, (
+                f"{path.name}: the accessory sirens section does not say {fact!r}"
+            )
         repair_label = _option_texts(step, "data")[CONF_MODE_HOLDS_DETECTIONS_REPAIR]
         for issue_key in ("mode_holds_detections", "mode_holds_detections_nowhere"):
             assert repair_label in document["issues"][issue_key]["description"], (

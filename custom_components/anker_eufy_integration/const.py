@@ -15,6 +15,13 @@ DOMAIN: Final = "anker_eufy_integration"
 # arrive by push. 45 s is the middle of a 30-60 s band.
 POLL_INTERVAL_SECONDS: Final = 45
 
+# Off by default: an accessory's siren (its alarm is the short alarm test) repeats the
+# test for a duration (the library's managed alarm) instead of running it once. Seconds,
+# up to the library's MANAGED_ALARM_MAX_DURATION_S. A change reloads the entry.
+CONF_REPEAT_ALARM_TEST: Final = "repeat_alarm_test"
+CONF_REPEAT_ALARM_TEST_DURATION: Final = "repeat_alarm_test_duration"
+DEFAULT_REPEAT_ALARM_TEST_SECONDS: Final = 60
+
 # Optional faster full-station reads for activity counter observations.
 # This is not a counter-only query. Off by default.
 CONF_FAST_ACTIVITY_POLL: Final = "fast_activity_poll"
@@ -155,6 +162,7 @@ OPTIONS_STEP_INIT: Final = "init"
 # The options form's collapsible sections, in form order; each holds the options
 # OPTIONS_SECTIONS in config_flow.py names. The options are stored flat.
 OPTIONS_SECTION_DETECTIONS: Final = "detections"
+OPTIONS_SECTION_ACCESSORY_SIRENS: Final = "accessory_sirens"
 OPTIONS_SECTION_CAMERA_ACTIVITY: Final = "camera_activity"
 OPTIONS_SECTION_CAMERA_IMAGES: Final = "camera_images"
 OPTIONS_SECTION_LIVE_VIEW: Final = "live_view"
@@ -404,6 +412,10 @@ EXC_SIREN_ACCOUNT_REJECTED: Final = "siren_account_rejected"
 EXC_SIREN_UNSUPPORTED: Final = "siren_unsupported"
 # A HomeBase siren duration above the longest the library sends; nothing was sent.
 EXC_SIREN_DURATION_INVALID: Final = "siren_duration_invalid"
+# A repeated alarm test refused: another one runs on the same station; nothing was sent.
+EXC_SIREN_REPEAT_ACTIVE: Final = "siren_repeat_active"
+# A repeated alarm test duration outside the library's range; nothing was sent.
+EXC_SIREN_REPEAT_DURATION_INVALID: Final = "siren_repeat_duration_invalid"
 # A lock or unlock asked of a lock entity: the library sends no lock command yet.
 EXC_LOCK_NOT_SUPPORTED: Final = "lock_not_supported"
 # An open or close of a garage door whose position is unknown; nothing was sent.
@@ -516,6 +528,9 @@ TILT_DOWN_KEY: Final = "tilt_down"
 SAVE_VIEW_KEY: Final = "save_view"
 # The siren's translation and unique-id key: a camera's own siren, or the HomeBase's.
 SIREN_KEY: Final = "siren"
+# On an accessory's siren with repeated alarm tests: when the running repeat ends (UTC),
+# None when none runs.
+ATTR_MANAGED_ALARM_ENDS_AT: Final = "managed_alarm_ends_at"
 # The lock entity's translation and unique-id key.
 LOCK_KEY: Final = "lock"
 # The garage door cover's unique-id key (``garage_door_<door>``) and translation key; a
