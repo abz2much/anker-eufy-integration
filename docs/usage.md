@@ -343,10 +343,10 @@ Event pictures protected by the eufy app's **Video Encryption** (Local Advanced
 Encryption) cannot be shown: the camera keeps its previous image, and a repair names
 the camera. It is withdrawn when a later event picture of that camera is shown, and
 after a reload or restart. To have new event pictures shown, turn Local Advanced
-Encryption off in the eufy app; **Capture live image** still works. Two pictures keep
+Encryption off in the eufy app; **Capture live image** still works. Some pictures keep
 the previous image without the repair for now, because the library reports them only as
-not a JPEG: **Refresh event image** with the Event image choice Thumbnail only, and a
-standalone camera's detection still.
+not a JPEG: **Refresh event image** with the Event image choice Thumbnail only or on a
+standalone camera, and a standalone camera's detection still.
 
 A detection after a button press replaces the button's image; a press after a
 detection keeps its image when that detection's HD image comes later (a HomeBase 2's,
