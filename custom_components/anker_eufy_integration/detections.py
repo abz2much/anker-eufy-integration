@@ -41,6 +41,7 @@ from anker_eufy_security import (
     GarageDoorChanged,
     GuardMode,
     LockStateChanged,
+    ManagedAlarmChanged,
     PtzAction,
     PushMessageType,
     RecordedEventsCounted,
@@ -661,6 +662,12 @@ def device_alarm_signal(entry_id: str, device_sn: str) -> SignalType[DeviceAlarm
     The name is never logged or stored.
     """
     return SignalType(f"{DOMAIN}_device_alarm_changed_{entry_id}_{device_sn}")
+
+
+def managed_alarm_signal(entry_id: str, device_sn: str) -> SignalType[ManagedAlarmChanged]:
+    """The dispatcher signal of one device's repeated alarm test (the library's managed
+    alarm) turning on or off in one entry. The name is never logged or stored."""
+    return SignalType(f"{DOMAIN}_managed_alarm_changed_{entry_id}_{device_sn}")
 
 
 def alarm_signal(entry_id: str, station_sn: str) -> SignalType[AlarmChanged]:

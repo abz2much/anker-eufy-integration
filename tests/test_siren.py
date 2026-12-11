@@ -29,12 +29,17 @@ from anker_eufy_security import (
     EufySecurity,
     EufySecurityError,
     KeyRejectedError,
+    ManagedAlarmActiveError,
+    ManagedAlarmChanged,
+    ManagedAlarmEnd,
+    ManagedAlarmEndedError,
     RateLimitedError,
     SessionReplacedError,
     Station,
     StationFeature,
     UnsupportedError,
     entity_unique_id,
+    redact_serial,
 )
 from anker_eufy_security import station as station_module
 from anker_eufy_security.devices import Evidence, Support
@@ -46,6 +51,7 @@ from conftest import (
     SENSOR_SN,
     add_entry,
     add_motion_sensor,
+    configure_options,
     entity_id_for,
     record_states,
     set_up_warm,
@@ -63,6 +69,7 @@ from homeassistant.components.siren import (
     SirenEntityFeature,
 )
 from homeassistant.components.siren import DOMAIN as SIREN_DOMAIN
+from homeassistant.components.siren.const import DATA_COMPONENT as SIREN_COMPONENT
 from homeassistant.const import (
     ATTR_ASSUMED_STATE,
     ATTR_ENTITY_ID,
@@ -83,6 +90,9 @@ from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 from custom_components.anker_eufy_integration import detections, errors, siren
 from custom_components.anker_eufy_integration.const import (
     ALARM_EVENT_KEY,
+    ATTR_MANAGED_ALARM_ENDS_AT,
+    CONF_REPEAT_ALARM_TEST,
+    CONF_REPEAT_ALARM_TEST_DURATION,
     DOMAIN,
     GUARD_MODE_KEY,
     SIREN_KEY,
@@ -1313,4 +1323,390 @@ async def test_a_siren_accessory_gets_a_siren_that_sounds_its_alarm_test_and_sto
         for obj in fake_station.received
         if obj.get("cmd") in (1826, 1871)
     )
+    await _unload(hass, entry)
+
+
+# ── repeated alarm tests (the library's managed alarm) ───────────────────────
+
+_ALARM_TEST_START: Final = 1826
+_ALARM_TEST_STOP: Final = 1871
+_REPEAT: Final = {CONF_REPEAT_ALARM_TEST: True, CONF_REPEAT_ALARM_TEST_DURATION: 45}
+
+
+def _add_accessory(
+    station: FakeStation,
+    cloud: FakeCloud,
+    serial: str = _SIREN_ACCESSORY_SN,
+    *,
+    channel: int = _SIREN_ACCESSORY_CHANNEL,
+    name: str = "Hall",
+) -> None:
+    """Pair T8970 ``serial`` on ``channel``; call before ``set_up_warm``."""
+    device = camera_device(serial, station_sn=station.serial, channel=channel, name=name)
+    device["device_new_pn"] = "T8970"
+    cloud.devices.append(device)
+
+
+def _accessory_siren(hass: HomeAssistant, serial: str = _SIREN_ACCESSORY_SN) -> str:
+    entity_id = er.async_get(hass).async_get_entity_id(
+        SIREN_DOMAIN, DOMAIN, entity_unique_id(serial, SIREN_KEY)
+    )
+    assert entity_id is not None
+    return entity_id
+
+
+def _channels_sent(station: FakeStation, command: int) -> list[int]:
+    return [int(obj["mChannel"]) for obj in station.received if obj.get("cmd") == command]
+
+
+def _managed_duration(entry: MockConfigEntry) -> float | None:
+    """The running managed alarm's duration on the synthetic station, else None."""
+    running = entry.runtime_data.coordinators[SYNTHETIC.station_sn].station.managed_alarm
+    return None if running is None else running.duration
+
+
+def _features(hass: HomeAssistant, entity_id: str) -> int:
+    state = hass.states.get(entity_id)
+    assert state is not None
+    return int(state.attributes[ATTR_SUPPORTED_FEATURES])
+
+
+async def test_without_the_repeat_option_turn_on_runs_one_test(
+    hass: HomeAssistant,
+    fake_station: FakeStation,
+    fake_cloud: FakeCloud,
+    built_clients: list[EufySecurity],
+    seed_warm_cache: Callable[..., None],
+) -> None:
+    """The option is off by default: no duration, one alarm test, no managed alarm."""
+    _add_accessory(fake_station, fake_cloud)
+    entry = await set_up_warm(hass, seed_warm_cache)
+    entity_id = _accessory_siren(hass)
+    assert not _features(hass, entity_id) & SirenEntityFeature.DURATION
+    state = hass.states.get(entity_id)
+    assert state is not None
+    assert ATTR_MANAGED_ALARM_ENDS_AT not in state.attributes
+
+    await _turn_on(hass, entity_id)
+
+    assert _managed_duration(entry) is None
+    assert _channels_sent(fake_station, _ALARM_TEST_START) == [_SIREN_ACCESSORY_CHANNEL]
+    await _unload(hass, entry)
+
+
+async def test_the_repeat_option_saved_in_the_form_gives_the_siren_a_duration(
+    hass: HomeAssistant,
+    fake_station: FakeStation,
+    fake_cloud: FakeCloud,
+    built_clients: list[EufySecurity],
+    seed_warm_cache: Callable[..., None],
+) -> None:
+    """Saving the option reloads the entry, which builds the siren with a duration;
+    switching it off again removes it."""
+    _add_accessory(fake_station, fake_cloud)
+    entry = await set_up_warm(hass, seed_warm_cache)
+    entity_id = _accessory_siren(hass)
+    plain = _features(hass, entity_id)
+
+    for repeat, features in ((True, plain | SirenEntityFeature.DURATION), (False, plain)):
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        result = await configure_options(hass, result["flow_id"], {CONF_REPEAT_ALARM_TEST: repeat})
+        await hass.async_block_till_done()
+        assert entry.options[CONF_REPEAT_ALARM_TEST] is repeat
+        assert _features(hass, entity_id) == features, repeat
+
+    await _unload(hass, entry)
+
+
+async def test_the_repeat_option_leaves_a_camera_siren_alone(
+    hass: HomeAssistant,
+    fake_station: FakeStation,
+    built_clients: list[EufySecurity],
+    seed_warm_cache: Callable[..., None],
+) -> None:
+    """Only a device whose alarm is the short alarm test repeats; a camera's siren keeps
+    its own features."""
+    entry = await set_up_warm(hass, seed_warm_cache, options=_REPEAT)
+    assert _features(hass, _camera_siren(hass)) == _DEVICE_SIREN_FEATURES
+    await _unload(hass, entry)
+
+
+async def test_a_repeated_alarm_test_stays_on_between_the_tests_until_its_end(
+    hass: HomeAssistant,
+    fake_station: FakeStation,
+    fake_cloud: FakeCloud,
+    built_clients: list[EufySecurity],
+    seed_warm_cache: Callable[..., None],
+) -> None:
+    """``duration`` starts the managed alarm for that long; the station's end of each
+    test leaves the siren on, and the managed alarm's own end turns it off."""
+    fake_station.alarm_test_end = 0.5
+    _add_accessory(fake_station, fake_cloud)
+    entry = await set_up_warm(hass, seed_warm_cache, options=_REPEAT)
+    entity_id = _accessory_siren(hass)
+    station = entry.runtime_data.coordinators[SYNTHETIC.station_sn].station
+
+    await _turn_on(hass, entity_id, **{ATTR_DURATION: 2})
+    assert _managed_duration(entry) == 2
+    running = station.managed_alarm
+    assert running is not None
+    shown = hass.states.get(entity_id)
+    assert shown is not None
+    assert shown.state == STATE_ON
+    assert shown.attributes[ATTR_MANAGED_ALARM_ENDS_AT] == running.ends_at
+
+    # The station ends the single test; the repeat runs on.
+    await wait_until(lambda: fake_station.alarm_test_ended == [_SIREN_ACCESSORY_CHANNEL])
+    await wait_until(lambda: station.device_alarm_on(_SIREN_ACCESSORY_SN) is False)
+    await hass.async_block_till_done()
+    assert state_of(hass, entity_id) == STATE_ON
+
+    await wait_until(lambda: station.managed_alarm is None)
+    await hass.async_block_till_done()
+    assert state_of(hass, entity_id) == STATE_OFF
+    shown = hass.states.get(entity_id)
+    assert shown is not None
+    assert shown.attributes[ATTR_MANAGED_ALARM_ENDS_AT] is None
+
+    await _unload(hass, entry)
+
+
+async def test_a_repeated_alarm_test_without_a_duration_runs_the_option_length_until_off(
+    hass: HomeAssistant,
+    fake_station: FakeStation,
+    fake_cloud: FakeCloud,
+    built_clients: list[EufySecurity],
+    seed_warm_cache: Callable[..., None],
+) -> None:
+    """No ``duration``: the option's length; ``turn_off`` ends it with one stop."""
+    _add_accessory(fake_station, fake_cloud)
+    entry = await set_up_warm(hass, seed_warm_cache, options=_REPEAT)
+    entity_id = _accessory_siren(hass)
+
+    await _turn_on(hass, entity_id)
+    assert _managed_duration(entry) == 45
+    assert state_of(hass, entity_id) == STATE_ON
+
+    await _turn_off(hass, entity_id)
+    assert _managed_duration(entry) is None
+    assert _channels_sent(fake_station, _ALARM_TEST_STOP) == [_SIREN_ACCESSORY_CHANNEL]
+    await wait_until(lambda: state_of(hass, entity_id) == STATE_OFF)
+
+    await _unload(hass, entry)
+
+
+@pytest.mark.parametrize("asked", [1, 90, 180])
+async def test_a_repeated_alarm_test_sends_a_duration_in_the_library_range(
+    hass: HomeAssistant,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_station: FakeStation,
+    fake_cloud: FakeCloud,
+    built_clients: list[EufySecurity],
+    seed_warm_cache: Callable[..., None],
+    asked: int,
+) -> None:
+    """A duration of 1-180 s goes to the library as given."""
+    _add_accessory(fake_station, fake_cloud)
+    entry = await set_up_warm(hass, seed_warm_cache, options=_REPEAT)
+    station = entry.runtime_data.coordinators[SYNTHETIC.station_sn].station
+    calls: list[tuple[str, float]] = []
+
+    async def start(device_sn: str, duration: float) -> None:
+        calls.append((device_sn, duration))
+
+    monkeypatch.setattr(station, "async_start_managed_alarm", start)
+    await _turn_on(hass, _accessory_siren(hass), **{ATTR_DURATION: asked})
+
+    assert calls == [(_SIREN_ACCESSORY_SN, asked)]
+    await _unload(hass, entry)
+
+
+@pytest.mark.parametrize("asked", [0, 181, 1000])
+async def test_a_repeated_alarm_test_duration_outside_the_range_is_refused(
+    hass: HomeAssistant,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_station: FakeStation,
+    fake_cloud: FakeCloud,
+    built_clients: list[EufySecurity],
+    seed_warm_cache: Callable[..., None],
+    asked: int,
+) -> None:
+    """As the HomeBase siren refuses an over-long duration: a translated validation
+    error naming the siren and the longest length; nothing reaches the library."""
+    _add_accessory(fake_station, fake_cloud)
+    entry = await set_up_warm(hass, seed_warm_cache, options=_REPEAT)
+    station = entry.runtime_data.coordinators[SYNTHETIC.station_sn].station
+    calls: list[float] = []
+
+    async def start(device_sn: str, duration: float) -> None:
+        calls.append(duration)
+
+    monkeypatch.setattr(station, "async_start_managed_alarm", start)
+    entity_id = _accessory_siren(hass)
+    with pytest.raises(ServiceValidationError) as raised:
+        await _turn_on(hass, entity_id, **{ATTR_DURATION: asked})
+
+    assert raised.value.translation_key == "siren_repeat_duration_invalid"
+    assert raised.value.translation_placeholders == {"target": "Hall Siren", "max": "180"}
+    assert calls == []
+    assert state_of(hass, entity_id) != STATE_ON
+    await _unload(hass, entry)
+
+
+async def test_turning_a_running_repeated_alarm_test_on_again_changes_nothing(
+    hass: HomeAssistant,
+    fake_station: FakeStation,
+    fake_cloud: FakeCloud,
+    built_clients: list[EufySecurity],
+    seed_warm_cache: Callable[..., None],
+) -> None:
+    """The library refuses a second start for the same device; the siren takes that as
+    already on: no error, still on, the same end."""
+    _add_accessory(fake_station, fake_cloud)
+    entry = await set_up_warm(hass, seed_warm_cache, options=_REPEAT)
+    station = entry.runtime_data.coordinators[SYNTHETIC.station_sn].station
+    entity_id = _accessory_siren(hass)
+
+    await _turn_on(hass, entity_id)
+    running = station.managed_alarm
+    assert running is not None
+    await _turn_on(hass, entity_id, **{ATTR_DURATION: 90})
+
+    assert station.managed_alarm is running
+    assert state_of(hass, entity_id) == STATE_ON
+    shown = hass.states.get(entity_id)
+    assert shown is not None
+    assert shown.attributes[ATTR_MANAGED_ALARM_ENDS_AT] == running.ends_at
+
+    await _turn_off(hass, entity_id)
+    await _unload(hass, entry)
+
+
+async def test_a_repeated_alarm_test_leaves_another_accessory_on_the_station_off(
+    hass: HomeAssistant,
+    fake_station: FakeStation,
+    fake_cloud: FakeCloud,
+    built_clients: list[EufySecurity],
+    seed_warm_cache: Callable[..., None],
+) -> None:
+    """The station's managed alarm shows only on the siren of its own device."""
+    other_sn = "T8970P0000000003"
+    _add_accessory(fake_station, fake_cloud)
+    _add_accessory(
+        fake_station, fake_cloud, other_sn, channel=_SIREN_ACCESSORY_CHANNEL + 1, name="Porch"
+    )
+    entry = await set_up_warm(hass, seed_warm_cache, options=_REPEAT)
+    entity_id = _accessory_siren(hass)
+    other_id = _accessory_siren(hass, other_sn)
+
+    await _turn_on(hass, entity_id)
+    assert state_of(hass, entity_id) == STATE_ON
+    # Any write of the other siren (a coordinator update) reads the station's run.
+    other_entity = hass.data[SIREN_COMPONENT].get_entity(other_id)
+    assert other_entity is not None
+    other_entity.async_write_ha_state()
+
+    other = hass.states.get(other_id)
+    assert other is not None
+    assert other.state != STATE_ON
+    assert other.attributes[ATTR_MANAGED_ALARM_ENDS_AT] is None
+
+    await _turn_off(hass, entity_id)
+    await _unload(hass, entry)
+
+
+async def test_a_reload_ends_a_running_repeated_alarm_test_without_a_stop(
+    hass: HomeAssistant,
+    fake_station: FakeStation,
+    fake_cloud: FakeCloud,
+    built_clients: list[EufySecurity],
+    seed_warm_cache: Callable[..., None],
+) -> None:
+    """The station's close ends the repeat and sends no stop; the reloaded siren does
+    not show on."""
+    _add_accessory(fake_station, fake_cloud)
+    entry = await set_up_warm(hass, seed_warm_cache, options=_REPEAT)
+    entity_id = _accessory_siren(hass)
+    await _turn_on(hass, entity_id)
+    assert state_of(hass, entity_id) == STATE_ON
+
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert entry.runtime_data.coordinators[SYNTHETIC.station_sn].station.managed_alarm is None
+    assert state_of(hass, entity_id) != STATE_ON
+    assert _channels_sent(fake_station, _ALARM_TEST_STOP) == []
+    await _unload(hass, entry)
+
+
+async def test_a_repeated_alarm_test_refused_while_another_runs_raises_a_translated_error(
+    hass: HomeAssistant,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_station: FakeStation,
+    fake_cloud: FakeCloud,
+    built_clients: list[EufySecurity],
+    seed_warm_cache: Callable[..., None],
+) -> None:
+    """``ManagedAlarmActiveError``: ``siren_repeat_active`` naming the siren. A managed
+    alarm that ended before its first test (``ManagedAlarmEndedError``, turned off
+    meanwhile) is no failure: the siren shows off."""
+    _add_accessory(fake_station, fake_cloud)
+    entry = await set_up_warm(hass, seed_warm_cache, options=_REPEAT)
+    station = entry.runtime_data.coordinators[SYNTHETIC.station_sn].station
+    entity_id = _accessory_siren(hass)
+
+    async def active(device_sn: str, duration: float) -> None:
+        raise ManagedAlarmActiveError("running", device_sn="T8970P0000000003")
+
+    monkeypatch.setattr(station, "async_start_managed_alarm", active)
+    with pytest.raises(HomeAssistantError) as raised:
+        await _turn_on(hass, entity_id)
+    assert raised.value.translation_key == "siren_repeat_active"
+    assert raised.value.translation_placeholders == {"target": "Hall Siren"}
+
+    async def ended(device_sn: str, duration: float) -> None:
+        raise ManagedAlarmEndedError("ended", reason="stopped", device_sn=device_sn)
+
+    monkeypatch.setattr(station, "async_start_managed_alarm", ended)
+    await _turn_on(hass, entity_id)
+    assert state_of(hass, entity_id) != STATE_ON
+
+    await _unload(hass, entry)
+
+
+async def test_a_failed_repeated_alarm_test_logs_one_warning_with_a_redacted_serial(
+    hass: HomeAssistant,
+    caplog: pytest.LogCaptureFixture,
+    fake_station: FakeStation,
+    fake_cloud: FakeCloud,
+    built_clients: list[EufySecurity],
+    seed_warm_cache: Callable[..., None],
+) -> None:
+    """Reason FAILED: one WARNING with the error and the redacted serial; other ends
+    log nothing."""
+    _add_accessory(fake_station, fake_cloud)
+    entry = await set_up_warm(hass, seed_warm_cache, options=_REPEAT)
+    router = entry.runtime_data.router
+
+    def end(reason: ManagedAlarmEnd) -> None:
+        router.handle(
+            ManagedAlarmChanged(
+                station_sn=SYNTHETIC.station_sn,
+                device_sn=_SIREN_ACCESSORY_SN,
+                on=False,
+                reason=reason,
+                error=CommunicationError("start not answered"),
+            )
+        )
+
+    caplog.clear()
+    end(ManagedAlarmEnd.DURATION)
+    end(ManagedAlarmEnd.FAILED)
+    await hass.async_block_till_done()
+
+    warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert len(warnings) == 1, warnings
+    assert redact_serial(_SIREN_ACCESSORY_SN) in warnings[0]
+    assert "start not answered" in warnings[0]
+    assert _SIREN_ACCESSORY_SN not in caplog.text
     await _unload(hass, entry)
