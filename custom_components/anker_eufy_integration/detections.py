@@ -360,9 +360,21 @@ def has_station_siren(station: Station) -> bool:
     return station.config_support(StationFeature.SOUND_ALARM).support is not Support.UNKNOWN
 
 
+def doorbell_siren_serials(station: Station) -> frozenset[str]:
+    """The paired ``DOORBELL_SIREN_MODELS`` doorbells of ``station`` that get their own
+    siren (doorbell_siren.py)."""
+    return frozenset(
+        device.device_sn
+        for device in station.devices
+        if device.device_sn[:5] in DOORBELL_SIREN_MODELS
+        and device.device_sn != station.serial
+        and device.channel is not None
+    )
+
+
 def siren_serials(station: Station) -> frozenset[str]:
     """The serials of ``station`` (its own included) that get a siren entity."""
-    serials = set(device_siren_alarms(station))
+    serials = set(device_siren_alarms(station)) | doorbell_siren_serials(station)
     if has_station_siren(station):
         serials.add(station.serial)
     return frozenset(serials)
