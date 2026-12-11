@@ -21,10 +21,9 @@ from homeassistant.helpers.event import async_call_later
 
 from anker_eufy_security import EufySecurityError
 
-from . import errors
+from . import detections, errors
 from .const import DOMAIN, SIREN_KEY
 from .coordinator import StationCoordinator
-from .detections import DOORBELL_SIREN_MODELS
 from .entity import EufyDeviceEntity, EufyPushAvailability
 
 SET_DEVS_TONE_FILE: Final = 1202
@@ -35,12 +34,11 @@ MAX_SECONDS: Final = 30
 def doorbell_sirens(coordinator: StationCoordinator) -> list[EufyDoorbellSiren]:
     """A siren for each paired E340 doorbell."""
     station = coordinator.station
+    serials = detections.doorbell_siren_serials(station)
     return [
         EufyDoorbellSiren(coordinator, device.device_sn, device.channel)
         for device in station.devices
-        if device.device_sn[:5] in DOORBELL_SIREN_MODELS
-        and device.device_sn != station.serial
-        and device.channel is not None
+        if device.device_sn in serials and device.channel is not None
     ]
 
 

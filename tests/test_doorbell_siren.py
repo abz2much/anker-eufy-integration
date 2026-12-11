@@ -1,7 +1,7 @@
 """The E340 doorbell's siren.
 
-The eufy app offers the T8214 no alarm button, so the library has no alarm table for
-it; the siren was proven on hardware with command 1202 (SET_DEVS_TONE_FILE) carrying the
+The T8214 keeps this siren even where the library's alarm table has an entry for it;
+the siren was proven on hardware with command 1202 (SET_DEVS_TONE_FILE) carrying the
 seconds on the doorbell's channel, 0 to stop. Everything here runs against the fake
 station.
 """
@@ -179,4 +179,37 @@ async def test_no_answer_raises_the_sirens_translated_error_and_stays_off(
 
     assert raised.value.translation_key == "station_unreachable"
     assert state_of(hass, entity_id) == STATE_OFF
+    await _unload(hass, entry)
+
+
+async def test_a_reload_keeps_the_doorbell_sirens_registry_row(
+    hass: HomeAssistant,
+    fake_station: FakeStation,
+    fake_cloud: FakeCloud,
+    built_clients: list[EufySecurity],
+    seed_warm_cache: Callable[..., None],
+) -> None:
+    """Setup's siren clean-up keeps the doorbell's row, so a rename survives a restart."""
+    _add_doorbell(fake_station, fake_cloud)
+    entry = await set_up_warm(hass, seed_warm_cache)
+    registry = er.async_get(hass)
+    entity_id = _siren_id(hass)
+    assert entity_id is not None
+    registry.async_update_entity(entity_id, name="Front door siren")
+    removed: list[str] = []
+    hass.bus.async_listen(
+        er.EVENT_ENTITY_REGISTRY_UPDATED,
+        lambda event: (
+            removed.append(event.data["entity_id"]) if event.data["action"] == "remove" else None
+        ),
+    )
+
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+
+    row = registry.async_get(entity_id)
+    assert row is not None
+    assert row.name == "Front door siren"
+    assert entity_id not in removed
+
     await _unload(hass, entry)
