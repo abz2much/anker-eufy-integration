@@ -258,6 +258,18 @@
           "confirm": {
             "title": "Allow one more key fetch for {station}",
             "description": "{station} rejects its key, even after Home Assistant fetched the key from eufy again once, so Home Assistant cannot connect to it. Home Assistant does not fetch the key again by itself. Confirm to reload the eufy account and allow one more key fetch, for example after the device was reset or moved to another account. If it still rejects the key, this repair comes back.\n\nSee [Troubleshooting]({docs_url}) for more on this repair."
+          },
+          "confirm_no_key_opens": {
+            "title": "Allow one more key fetch for {station}",
+            "description": "{station} rejects its key, even after Home Assistant fetched the key from eufy again once, so Home Assistant cannot connect to it. No other key Home Assistant tried for this account opens its answer either (other keys tried: {other_keys_tried}): eufy serves a key under the number the device names ({cipher_id}) that the device does not use, so another fetch will likely bring the same key. The diagnostics check every key eufy holds for the account against the device's answer. Before you confirm, download the diagnostics and open an issue with them: a reload clears what they need. Confirm to reload the eufy account and allow one more key fetch anyway. If it still rejects the key, this repair comes back.\n\nSee [Troubleshooting]({docs_url}) for more on this repair."
+          },
+          "confirm_other_key_opens": {
+            "title": "Allow one more key fetch for {station}",
+            "description": "{station} rejects its key, even after Home Assistant fetched the key from eufy again once, so Home Assistant cannot connect to it. The device names key number {cipher_id}, but the key Home Assistant holds under number {matching_cipher_id} opens its answer: eufy files this device's key under another number, so another fetch will likely bring the same key. Home Assistant does not switch to that key. Before you confirm, download the diagnostics and open an issue with them: a reload clears what they need. Confirm to reload the eufy account and allow one more key fetch anyway. If it still rejects the key, this repair comes back.\n\nSee [Troubleshooting]({docs_url}) for more on this repair."
+          },
+          "confirm_earlier_key_opens": {
+            "title": "Allow one more key fetch for {station}",
+            "description": "{station} rejects its key, even after Home Assistant fetched the key from eufy again once, so Home Assistant cannot connect to it. An earlier copy of key number {cipher_id}, which Home Assistant holds for another device, opens its answer: eufy serves a new key under that number and the device still uses the earlier one, so another fetch brings the new key again. Before you confirm, download the diagnostics and open an issue with them: a reload clears what they need. Confirm to reload the eufy account and allow one more key fetch anyway. If it still rejects the key, this repair comes back.\n\nSee [Troubleshooting]({docs_url}) for more on this repair."
           }
         },
         "abort": {
@@ -331,6 +343,10 @@
     "key_unusable": {
       "title": "eufy serves no usable key for {station}",
       "description": "{station} needs a key for its connection method that eufy does not serve for it, so Home Assistant cannot connect to it. Fetching the key again returns the same, and signing in again does not help. Please open an issue with the integration's diagnostics download."
+    },
+    "connection_unsupported": {
+      "title": "{station} answers in a connection form not supported yet",
+      "description": "{station} answers Home Assistant's connection request in a form this integration does not read yet (a {length}-byte reply, version {version}), so Home Assistant cannot connect to it. Fetching the key again, signing in again, a reset or a retry does not help. Please open an issue with the integration's diagnostics download."
     },
     "no_devices": {
       "title": "No eufy devices found for {account}",
@@ -462,6 +478,9 @@
     },
     "station_key_unusable": {
       "message": "eufy serves no key this station can use, so {target} was not set. See its repair under Settings > System > Repairs."
+    },
+    "connection_unsupported": {
+      "message": "{station} answers Home Assistant's connection request in a form this integration does not read yet, so nothing was sent; trying again does not help. See its repair under Settings > System > Repairs."
     },
     "cloud_unavailable": {
       "message": "Changing {target} needed the HomeBase's key fetched from eufy again, and eufy could not be reached or is temporarily refusing this account, so it was not set. Check Settings > System > Repairs for this account and try again later; Home Assistant does not sign in again by itself."

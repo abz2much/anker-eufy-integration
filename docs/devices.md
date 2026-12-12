@@ -102,6 +102,7 @@ are offered, but none is tested:
 | T84A1 | Wall Light Cam S100, standalone | **Light** light turns the lamp on and off and sets its brightness (the **Lighting** switch is a separate setting); **Microphone** switch, write-only (assumed state), also behind a HomeBase, where its lamp is no light but a read-only diagnostic binary sensor, off by default |
 | T90S0 | eufy Smoke Sensor E10, on a HomeBase | **Smoke** (on in an alarm), **Problem**, **End of life**, **Low battery**, **Alarm muted** and **Testing** binary sensors, from its status; the eufy app's card shows all but **Testing**, the library's reading of the test flags. The HomeBase reports a change at once |
 | T8931 | Smoke Alarm Listener, on a HomeBase | as the T90S0 |
+| T8203 | Video Doorbell Dual (Wired) | as other doorbells; live video and **Capture live image** on its own, and behind a HomeBase where the library sends its open (declared; live view on its own reported working by users, in a form close to the library's). A live view that pauses keeps running until 28 s without a picture ([usage.md](usage.md#live-video)) |
 
 Report what works and what does not ([below](#reporting-a-new-device)).
 
@@ -115,6 +116,11 @@ model list (declared from eufy's own model data):
 | Camera, doorbell, video smart lock (T8530, T8531, T8532, T853A, T85M0, T85M1, T85M2, T85V0: the eufy app shows them as cameras) | camera with stills, detection sensors and event, a **Refresh event image** button, and a **Capture live image** button where it has live video; a doorbell and a video smart lock also a ring event (a video smart lock's press is declared from the eufy app, not tested). Live video where the library sends the live open the eufy app uses for that model on its station; pan/tilt, presets and zoom as [below](#pan-tilt-presets-and-zoom) (declared from the eufy app, not tested); a **Siren** where the eufy app offers the model an alarm ([usage.md](usage.md#sirens)); a light for its lamp where the library can switch it ([usage.md](usage.md#device-settings)); a video smart lock with a lock state (T8530, T8531, T8532, T85M0, T85M1, T85V0) also a **Lock** showing that state ([usage.md](usage.md#locks)); a garage-door camera (T8452, T8453) a **Garage door** cover per door ([usage.md](usage.md#garage-doors)) |
 | Smart lock | a **Lock** showing its state, where the library reads it (the eufy smart locks of the library's support matrix; declared from the eufy app, not tested); no lock or unlock yet ([usage.md](usage.md#locks)) |
 | HomeBase, keypad, sensor, other | none of a camera; a HomeBase gets its **Siren** where the library sounds its model; the siren T8970 gets a **Siren** for its alarm test, optionally repeated for a set time ([option](usage.md#sirens), reported on a T8970, not tested), and a **Battery voltage** diagnostic sensor ([usage.md](usage.md#power-and-storage-state); its conversion measured by one user on two T8970 sirens, not confirmed by eufy) |
+
+Live video with the bare open the eufy app sends these models (declared from the eufy app,
+not tested on hardware): on their own the 4G Starlight Camera (T8150, T8151), the Cam 4G
+AUS (T8152) and the eufyCam models T8111, T8112, T8113, T8114, T8140, T8142, T8160C and
+T8161; the Video Smart Lock S330 (T8530) on its own and behind a HomeBase 2 or HomeBase 3.
 
 No live video yet: cameras behind a HomeBase 4, NVR or other recorder station, cameras the
 eufy app streams only over WebRTC (decided per camera, station and firmware as the
