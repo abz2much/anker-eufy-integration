@@ -31,7 +31,8 @@ const sandbox = {
 };
 sandbox.window = sandbox;
 vm.createContext(sandbox);
-vm.runInContext(fs.readFileSync(process.argv[1], 'utf8'), sandbox);
+// A classic script has no import.meta; the card reads it only to load its talkback module.
+vm.runInContext(fs.readFileSync(process.argv[1], 'utf8').replace(/import\.meta\.url/g, "'http://localhost/card.js'"), sandbox);
 const Card = defs['anker-eufy-camera-card'];
 
 const RING = 'event.front_door_ring', PERSON = 'binary_sensor.front_door_person';

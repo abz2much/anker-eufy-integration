@@ -60,10 +60,12 @@ def test_the_event_is_its_own() -> None:
 
 def test_the_cards_talk_to_this_integration() -> None:
     """The cards' websocket calls and media paths are built from their own DOMAIN."""
-    for script in (_COMPONENT / "frontend").glob("*.js"):
+    for script in (_COMPONENT / "frontend").glob("*-card.js"):
         assert re.search(
             r"^const DOMAIN = 'anker_eufy_integration';$", script.read_text(), re.MULTILINE
         ), script.name
+    talkback = (_COMPONENT / "frontend" / "anker-eufy-talkback.js").read_text()
+    assert re.search(r"^const API = 'anker_eufy_integration/talkback';$", talkback, re.MULTILINE)
     camera = (_COMPONENT / "frontend" / "anker-eufy-camera-card.js").read_text()
     assert "media-source://media_source/local/anker_eufy_integration" in camera
 
