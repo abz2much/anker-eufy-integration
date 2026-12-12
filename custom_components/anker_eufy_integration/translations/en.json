@@ -464,6 +464,9 @@
     "light_control_off": {
       "message": "{target} was not switched, and nothing was sent: the eufy app turns the lamp's control off while {setting} is off. Turn {setting} on first, in the eufy app or with its switch here."
     },
+    "chime_limit": {
+      "message": "The doorbell takes at most {limit} chimes switched on and has that many on, so {target} was not switched on and nothing changed. Switch another chime off for this doorbell first."
+    },
     "station_unreachable": {
       "message": "The station did not answer, so {target} was not set. Home Assistant keeps reconnecting; check that it is powered on and reachable, on this network or through eufy's servers."
     },
@@ -661,6 +664,9 @@
     "number": {
       "live_zoom": {
         "name": "Live view zoom"
+      },
+      "chime_volume": {
+        "name": "{chime} volume"
       }
     },
     "sensor": {
@@ -755,6 +761,24 @@
       },
       "battery_health": {
         "name": "Battery health"
+      },
+      "chime_tone": {
+        "name": "{chime} ringtone",
+        "state": {
+          "tone_0": "Default",
+          "tone_1": "Silent",
+          "tone_2": "Beacon",
+          "tone_3": "Chord",
+          "tone_4": "Christmas",
+          "tone_5": "Circuit",
+          "tone_6": "Clock",
+          "tone_7": "Ding",
+          "tone_8": "Hillside",
+          "tone_9": "Presto"
+        }
+      },
+      "chime_volume": {
+        "name": "{chime} volume"
       }
     },
     "select": {
@@ -776,6 +800,21 @@
           "off": "Off",
           "infrared": "Infrared",
           "spotlight": "Spotlight"
+        }
+      },
+      "chime_tone": {
+        "name": "{chime} ringtone",
+        "state": {
+          "tone_0": "Default",
+          "tone_1": "Silent",
+          "tone_2": "Beacon",
+          "tone_3": "Chord",
+          "tone_4": "Christmas",
+          "tone_5": "Circuit",
+          "tone_6": "Clock",
+          "tone_7": "Ding",
+          "tone_8": "Hillside",
+          "tone_9": "Presto"
         }
       }
     },
@@ -802,7 +841,11 @@
         "name": "Garage door {door}"
       }
     },
-    "switch": {},
+    "switch": {
+      "chime_enabled": {
+        "name": "{chime}"
+      }
+    },
     "binary_sensor": {
       "motion_detected": {
         "name": "Motion"
@@ -884,6 +927,9 @@
       },
       "connected": {
         "name": "Connected"
+      },
+      "chime_enabled": {
+        "name": "{chime}"
       }
     },
     "button": {

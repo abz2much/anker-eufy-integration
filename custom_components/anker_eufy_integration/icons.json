@@ -53,6 +53,12 @@
         "state": {
           "on": "mdi:test-tube"
         }
+      },
+      "chime_enabled": {
+        "default": "mdi:bell",
+        "state": {
+          "off": "mdi:bell-off"
+        }
       }
     },
     "button": {
@@ -117,6 +123,9 @@
           "disarmed": "mdi:shield-off"
         }
       },
+      "chime_tone": {
+        "default": "mdi:bell-ring"
+      },
       "doorbell_night_vision": {
         "default": "mdi:weather-night"
       }
@@ -124,6 +133,9 @@
     "number": {
       "live_zoom": {
         "default": "mdi:magnify-plus-outline"
+      },
+      "chime_volume": {
+        "default": "mdi:volume-high"
       }
     },
     "sensor": {
@@ -145,6 +157,12 @@
           "not_sent_in_mode": "mdi:bell-off-outline",
           "unknown": "mdi:bell-outline"
         }
+      },
+      "chime_tone": {
+        "default": "mdi:bell-ring"
+      },
+      "chime_volume": {
+        "default": "mdi:volume-high"
       }
     },
     "siren": {
@@ -181,6 +199,14 @@
           "open": "mdi:garage-open",
           "opening": "mdi:arrow-up-box",
           "closing": "mdi:arrow-down-box"
+        }
+      }
+    },
+    "switch": {
+      "chime_enabled": {
+        "default": "mdi:bell",
+        "state": {
+          "off": "mdi:bell-off"
         }
       }
     }

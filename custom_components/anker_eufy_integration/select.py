@@ -28,6 +28,10 @@ plus the current mode when it is another one (Off, an unknown code), which is sh
 refused on write. Picking one calls ``Station.async_set_guard_mode`` with the mode's
 code and shows the mode the station applied; ``GuardModeChanged`` and
 ``StationStateChanged`` reach it through the coordinator, as they reach the panel.
+
+**Chime ringtone** (one per MiniBase Chime the library writes, on its doorbell's device,
+``chimes.py``): options are the library's ringtones (``CHIME_TONES``) as ``tone_<n>``,
+translated; picking one calls ``Station.async_set_chime_tone``.
 """
 
 from __future__ import annotations
@@ -57,8 +61,9 @@ from anker_eufy_security import (
     redact_serial,
 )
 
-from . import detections, doorbell_night_vision, errors, presets, runtime
+from . import chimes, detections, doorbell_night_vision, errors, presets, runtime
 from .const import (
+    CHIME_TONE_KEY,
     DEFAULT_PRESET_KEY,
     LIVE_PRESET_CAMERA_DEFAULT,
     LIVE_PRESET_KEY,
@@ -106,7 +111,8 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Add every writable enum setting of every station and paired device, each station's
-    security mode, and the default preset of every pan/tilt camera."""
+    security mode, the default preset of every pan/tilt camera and the ringtone of every
+    chime the library writes."""
     del hass  # the coordinators carry everything this platform needs
     entities: list[SelectEntity] = [
         EufySettingSelect(coordinator, spec)
@@ -123,6 +129,12 @@ async def async_setup_entry(
     entities.extend(
         EufySecurityModeSelect(coordinator)
         for coordinator in entry.runtime_data.coordinators.values()
+    )
+    entities.extend(
+        EufyChimeToneSelect(coordinator, spec)
+        for coordinator in entry.runtime_data.coordinators.values()
+        for spec in chimes.chime_specs(coordinator.station)
+        if spec.writable
     )
     streams = runtime.streaming(entry)
     if streams is not None:
@@ -371,6 +383,29 @@ class EufySettingSelect(EufySettingEntity, SelectEntity):
     async def async_select_option(self, option: str) -> None:
         """Write the value the picked label stands for; Home Assistant has checked it."""
         await self.async_write_setting(self.option_value(option))
+
+
+class EufyChimeToneSelect(chimes.EufyChimeEntity, SelectEntity):
+    """A doorbell's chime ringtone, by the library's tones."""
+
+    def __init__(self, coordinator: StationCoordinator, spec: chimes.ChimeSpec) -> None:
+        super().__init__(coordinator, spec, CHIME_TONE_KEY)
+        self._attr_options = list(chimes.TONE_OPTIONS)
+
+    @property
+    @override
+    def current_option(self) -> str | None:
+        """The stored ringtone; None before the doorbell reports its list."""
+        chime = self.shown
+        return None if chime is None or chime.tone is None else chimes.tone_option(chime.tone)
+
+    @override
+    async def async_select_option(self, option: str) -> None:
+        """Set the ringtone ``option`` names; Home Assistant has checked it is an option."""
+        tone = chimes.TONE_OPTIONS[option]
+        await self.async_write_chime(
+            lambda station, doorbell, chime: station.async_set_chime_tone(doorbell, chime, tone)
+        )
 
 
 class EufySecurityModeSelect(EufyStationEntity, SelectEntity):

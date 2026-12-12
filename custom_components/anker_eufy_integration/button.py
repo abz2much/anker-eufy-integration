@@ -27,8 +27,9 @@ slot; a full camera refuses it).
 **Refresh device list** sits on the account's service device and fetches eufy's
 device list once per press (a warm start never does: eufy locks the account after
 repeated sign-ins). A press during a refresh or a pending reload makes no call. A
-changed station or paired-device list reloads the entry once; the devices the list no
-longer names are removed. A failure raises a translated error and
+changed station or paired-device list reloads the entry once, and so do a doorbell's
+MiniBase Chimes that differ from those setup built (no station event names them); the
+devices the list no longer names are removed. A failure raises a translated error and
 goes to reauth or the account's repair issue.
 """
 
@@ -57,6 +58,7 @@ from anker_eufy_security import (
 
 from . import (
     camera_moves,
+    chimes,
     detections,
     errors,
     presets,
@@ -377,7 +379,9 @@ class EufyRefreshDeviceListButton(ButtonEntity):
         not asked. Never retried. A changed paired-device list reaches the router as
         ``DevicesChanged`` during the fetch, a station built or no longer listed as
         ``StationsChanged``, and the router schedules the reload; a station added is
-        also found here by comparing the served stations with the client's. Every
+        also found here by comparing the served stations with the client's. A doorbell's
+        chimes that differ from those setup built entities for (added, gone or renamed,
+        also by the library's own list refresh before the press) reload the entry too. Every
         device of the entry the list no longer names is removed at once, the station
         itself included. Only registries are touched after the
         fetch when a reload follows, so the reload cannot unload this entity mid-press;
@@ -404,6 +408,12 @@ class EufyRefreshDeviceListButton(ButtonEntity):
             raise errors.device_list_refresh_failed(self.hass, self._entry, err) from err
         finally:
             self._refreshing = False
+        if chimes.account_chimes(c.station for c in runtime_data.coordinators.values()) != (
+            runtime_data.chimes
+        ):
+            # The account's chimes are not paired devices: no station event names them. The
+            # baseline is setup's: the library's own list refreshes rename a chime silently.
+            router.async_reload_soon("doorbell chimes changed")
         stale_devices.async_remove_unlisted(
             self.hass, self._entry, runtime.listed_serials(runtime_data.eufy)
         )
