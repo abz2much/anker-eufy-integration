@@ -257,6 +257,9 @@ async def async_get_config_entry_diagnostics(
             # Ids of the params the station's dump reported, for itself and each device.
             "local_param_ids": _local_param_ids(state),
             "events_received_by_cipher": data.router.events_received_by_cipher(station.serial),
+            "events_received_by_product_line": data.router.events_received_by_product_line(
+                station.serial
+            ),
             "storage": _storage_figures(station.storage),
             "presets": _preset_figures(station),
             # Whether each camera gets a live stream, and why.
