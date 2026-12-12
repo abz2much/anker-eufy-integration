@@ -710,7 +710,7 @@ async def test_a_recording_that_changes_codec_midway_is_stored_whole_as_two_mp4s
     ]
     assert all(v.read_bytes().startswith(REMUX_MAGIC + b"\x47") for v in _videos(hass))
     runs = [json.loads(line) for line in argv_log.read_text().splitlines()]
-    assert [("hvc1" in run) for run in runs] == [True, False]
+    assert [("hev1" in run) for run in runs] == [True, False]
     stats = _manager(entry).stats(SYNTHETIC.station_sn)
     assert stats is not None
     assert (stats["stored"], stats["codec_changes"], stats["given_up"]) == (1, 1, 0)

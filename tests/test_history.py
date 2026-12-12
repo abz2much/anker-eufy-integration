@@ -11,13 +11,16 @@ import asyncio
 import json
 import logging
 import os
+import shutil
 import stat
+import subprocess
 import threading
 from collections.abc import Awaitable, Callable
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import IO, Any, Final
 
+import av
 import pytest
 from anker_eufy_security import (
     ClipSection,
@@ -55,6 +58,7 @@ from custom_components.anker_eufy_integration.const import (
     DOMAIN,
     ISSUE_MEDIA_NOT_PERSISTENT,
 )
+from custom_components.anker_eufy_integration.mp4_sample_entries import split_sample_entries
 from custom_components.anker_eufy_integration.snapshots import SnapshotManager
 
 THUMBNAIL: Final = b"\xff\xd8PERSON-THUMBNAIL\xff\xd9"
@@ -472,7 +476,7 @@ async def test_a_clip_is_remuxed_by_stream_copy_and_renamed_into_place(
     assert args[:5] == ["-hide_banner", "-loglevel", "error", "-y", "-i"]
     assert args[5].endswith(".ts.part") and Path(args[5]).parent == expected.parent
     assert args[6:-1] == [
-        "-map", "0", "-c", "copy", "-tag:v", "hvc1", "-movflags", "+faststart", "-f", "mp4",
+        "-map", "0", "-c", "copy", "-tag:v", "hev1", "-movflags", "+faststart", "-f", "mp4",
     ]  # fmt: skip
     assert "-c:v" not in args, "a clip is never encoded"
     assert history.media_content_id(hass, expected) == (
@@ -524,7 +528,7 @@ async def test_a_clip_in_sections_is_stored_as_one_mp4_per_section_tagged_by_its
     assert sorted(_files(hass)) == sorted([first, later])
     assert all(path.parent == folder for path in _files(hass))
     runs = [json.loads(line) for line in argv_log.read_text().splitlines()]
-    assert ["-tag:v", "hvc1"] == runs[0][10:12]
+    assert ["-tag:v", "hev1"] == runs[0][10:12]
     assert "-tag:v" not in runs[1]
     await _unload(hass, entry)
 
@@ -908,3 +912,201 @@ async def test_a_clip_of_a_camera_whose_name_collides_lands_in_its_tailed_folder
     )
     assert [path.parent.name for path in _files(hass)] == [folder]
     await _unload(hass, entry)
+
+
+def _ffmpeg_with_x265() -> str | None:
+    binary = shutil.which("ffmpeg")
+    if binary is None:
+        return None
+    encoders = subprocess.run(
+        [binary, "-hide_banner", "-encoders"], capture_output=True, text=True, check=False
+    ).stdout
+    return binary if "libx265" in encoders else None
+
+
+def _hevc_ts(binary: str, path: Path, *sizes: str) -> None:
+    """One second of H.265 per size, with AAC audio, as one MPEG-TS: a camera's opening
+    ramp, each size's VPS/SPS/PPS in band on its keyframes."""
+    parts = []
+    for size in sizes:
+        part = path.with_name(f"{size}.ts")
+        subprocess.run(
+            [
+                binary, "-hide_banner", "-loglevel", "error", "-y",
+                "-f", "lavfi", "-i", f"testsrc2=size={size}:rate=15",
+                "-f", "lavfi", "-i", "anullsrc=r=16000:cl=mono", "-t", "1",
+                "-c:v", "libx265", "-x265-params", "log-level=error", "-c:a", "aac",
+                "-f", "mpegts", str(part),
+            ],
+            check=True,
+        )  # fmt: skip
+        parts.append(part.read_bytes())
+    path.write_bytes(b"".join(parts))
+
+
+def _boxes(data: bytes, start: int, end: int) -> dict[bytes, list[tuple[int, int]]]:
+    """The boxes between ``start`` and ``end`` by type: payload start and end."""
+    found: dict[bytes, list[tuple[int, int]]] = {}
+    while start < end:
+        size = int.from_bytes(data[start : start + 4])
+        found.setdefault(data[start + 4 : start + 8], []).append((start + 8, start + size))
+        start += size
+    return found
+
+
+def _video_entries(path: Path) -> tuple[list[tuple[str, int, int]], list[int]]:
+    """The video track's sample entries (type, width, height) and each sample's entry."""
+    data = path.read_bytes()
+    moov = _boxes(data, 0, len(data))[b"moov"][0]
+    for trak in _boxes(data, *moov)[b"trak"]:
+        stbl = _boxes(data, *_boxes(data, *_boxes(data, *trak)[b"mdia"][0])[b"minf"][0])
+        boxes = _boxes(data, *stbl[b"stbl"][0])
+        stsd = boxes[b"stsd"][0][0]
+        if data[stsd + 12 : stsd + 16] != b"hvc1":
+            continue
+        entries, offset = [], stsd + 8
+        for _ in range(int.from_bytes(data[stsd + 4 : stsd + 8])):
+            size = int.from_bytes(data[offset : offset + 4])
+            kind = data[offset + 4 : offset + 8].decode()
+            width = int.from_bytes(data[offset + 32 : offset + 34])
+            entries.append((kind, width, int.from_bytes(data[offset + 34 : offset + 36])))
+            offset += size
+        stsc = boxes[b"stsc"][0][0]
+        rows = [
+            [int.from_bytes(data[at : at + 4]) for at in range(row, row + 12, 4)]
+            for row in range(
+                stsc + 8, stsc + 8 + 12 * int.from_bytes(data[stsc + 4 : stsc + 8]), 12
+            )
+        ]
+        stco = (boxes.get(b"stco") or boxes[b"co64"])[0][0]
+        chunks = int.from_bytes(data[stco + 4 : stco + 8])
+        per_sample = []
+        for index, (first, count, entry) in enumerate(rows):
+            last = rows[index + 1][0] - 1 if index + 1 < len(rows) else chunks
+            per_sample += [entry] * count * (last - first + 1)
+        return entries, per_sample
+    raise AssertionError("no hvc1 video track")
+
+
+def _plain_remux(binary: str, source: Path, target: Path) -> None:
+    """ffmpeg's own ``hev1`` MP4 of ``source``, to compare samples with."""
+    subprocess.run(
+        [binary, "-loglevel", "error", "-i", str(source), "-map", "0", "-c", "copy",
+         "-tag:v", "hev1", "-f", "mp4", str(target)],
+        check=True,
+    )  # fmt: skip
+
+
+def _packets(path: Path) -> list[tuple[int, bytes]]:
+    with av.open(str(path)) as container:
+        return [(p.stream.index, bytes(p)) for p in container.demux() if p.size]
+
+
+async def test_a_hevc_clip_that_changes_size_gets_a_sample_entry_per_size(tmp_path: Path) -> None:
+    """Each picture size has an ``hvc1`` sample entry of its own: a battery camera climbs
+    720p, 1080p, 1296p in its first seconds, and Apple's players stop at the first change
+    of an MP4 that describes the whole clip with one entry, ``hev1`` they do not play.
+    The samples, video and audio, are those ffmpeg wrote, at their moved offsets."""
+    binary = _ffmpeg_with_x265()
+    if binary is None:
+        pytest.skip("no ffmpeg with libx265 on this host")
+    source, target, plain = tmp_path / "clip.ts", tmp_path / "clip.mp4", tmp_path / "plain.mp4"
+    _hevc_ts(binary, source, "128x72", "256x144")
+    _plain_remux(binary, source, plain)
+
+    await history._async_remux([binary], source, target, codec=VideoCodec.HEVC)
+
+    entries, per_sample = _video_entries(target)
+    assert entries == [("hvc1", 128, 72), ("hvc1", 256, 144)]
+    assert per_sample == [1] * 15 + [2] * 15
+    assert _packets(target) == _packets(plain)
+    with av.open(str(target)) as container:
+        video = container.streams.video[0]
+        sizes = {(frame.width, frame.height) for frame in container.decode(video)}
+    assert sizes == {(128, 72), (256, 144)}
+
+
+async def test_a_hevc_clip_of_one_size_keeps_one_sample_entry(tmp_path: Path) -> None:
+    binary = _ffmpeg_with_x265()
+    if binary is None:
+        pytest.skip("no ffmpeg with libx265 on this host")
+    source, target = tmp_path / "clip.ts", tmp_path / "clip.mp4"
+    _hevc_ts(binary, source, "128x72", "128x72")
+
+    await history._async_remux([binary], source, target, codec=VideoCodec.HEVC)
+
+    entries, per_sample = _video_entries(target)
+    assert entries == [("hvc1", 128, 72)]
+    assert per_sample == [1] * 30
+    # array_completeness 1, as an hvc1 entry must have: every set is in the entry.
+    data = target.read_bytes()
+    hvcc = data.index(b"hvcC") + 4
+    assert [data[hvcc + 23] >> 7] == [1]
+
+
+def _video_nals(path: Path, packet: int) -> list[tuple[int, int, int]]:
+    """(file offset of the length prefix, NAL length, NAL type) in video packet ``packet``."""
+    with av.open(str(path)) as container:
+        found = [p for p in container.demux(video=0) if p.size][packet]
+        assert found.pos is not None
+        data, position, base = bytes(found), 0, found.pos
+    nals = []
+    while position < len(data):
+        length = int.from_bytes(data[position : position + 4])
+        nals.append((base + position, length, (data[position + 4] >> 1) & 0x3F))
+        position += 4 + length
+    return nals
+
+
+async def test_a_keyframe_without_an_sps_opens_no_sample_entry(tmp_path: Path) -> None:
+    """A keyframe that repeats only its PPS keeps the entry it has: an entry is sized
+    from an SPS, and one without would leave the split no picture size to give it."""
+    binary = _ffmpeg_with_x265()
+    if binary is None:
+        pytest.skip("no ffmpeg with libx265 on this host")
+    source, clip = tmp_path / "clip.ts", tmp_path / "clip.mp4"
+    _hevc_ts(binary, source, "128x72", "256x144")
+    _plain_remux(binary, source, clip)
+    data = bytearray(clip.read_bytes())
+    for offset, _length, kind in _video_nals(clip, 15):
+        if kind in (32, 33):
+            data[offset + 4] = 39 << 1  # now an SEI: the keyframe leads with its PPS only
+    clip.write_bytes(data)
+
+    await asyncio.to_thread(split_sample_entries, clip, b"hev1", b"hvc1")
+
+    assert _video_entries(clip)[0] == [("hvc1", 128, 72)]
+
+
+async def test_a_nal_longer_than_its_sample_is_refused(tmp_path: Path) -> None:
+    binary = _ffmpeg_with_x265()
+    if binary is None:
+        pytest.skip("no ffmpeg with libx265 on this host")
+    source, clip = tmp_path / "clip.ts", tmp_path / "clip.mp4"
+    _hevc_ts(binary, source, "128x72", "256x144")
+    _plain_remux(binary, source, clip)
+    data = bytearray(clip.read_bytes())
+    offset = _video_nals(clip, 0)[0][0]
+    data[offset : offset + 4] = (0xFFFFFFF0).to_bytes(4)
+    clip.write_bytes(data)
+
+    with pytest.raises(ValueError, match="NAL past its sample"):
+        await asyncio.to_thread(split_sample_entries, clip, b"hev1", b"hvc1")
+
+
+async def test_a_clip_whose_mp4_cannot_be_split_is_a_store_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    binary = _ffmpeg_with_x265()
+    if binary is None:
+        pytest.skip("no ffmpeg with libx265 on this host")
+    source, target = tmp_path / "clip.ts", tmp_path / "clip.mp4"
+    _hevc_ts(binary, source, "128x72")
+
+    def refuse(_path: Path, _old: bytes, _new: bytes) -> None:
+        raise ValueError("malformed box")
+
+    monkeypatch.setattr(history, "split_sample_entries", refuse)
+
+    with pytest.raises(history.ClipStoreError, match="malformed box"):
+        await history._async_remux([binary], source, target, codec=VideoCodec.HEVC)
