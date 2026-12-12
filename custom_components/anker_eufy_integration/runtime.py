@@ -53,6 +53,7 @@ from .const import (
 )
 
 if TYPE_CHECKING:
+    from .chimes import ChimeSpec
     from .coordinator import StationCoordinator
     from .events import EventRouter
     from .firmware import FirmwareChecks
@@ -465,7 +466,8 @@ class EufyRuntimeData:
     a viewer connects. ``history`` writes every still and clip file; ``recordings``
     copies each HomeBase recording into it, None while the event-videos option is off;
     ``station_recordings`` lists and fetches them on request. ``recording_matches``
-    waits for the recording of each detection whose push names none.
+    waits for the recording of each detection whose push names none. ``chimes`` are the
+    doorbells' chimes setup built entities for (:func:`.chimes.account_chimes`).
     """
 
     eufy: EufySecurity
@@ -480,6 +482,7 @@ class EufyRuntimeData:
     station_recordings: StationRecordings | None = None
     recording_matches: RecordingMatcher | None = None
     firmware: FirmwareChecks | None = None
+    chimes: frozenset[ChimeSpec] = frozenset()
 
 
 type EufyConfigEntry = ConfigEntry[EufyRuntimeData]

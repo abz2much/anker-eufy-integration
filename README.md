@@ -30,6 +30,8 @@ for the few things a device will not do locally.
 - The E340 doorbell can sound its siren, play eufy's quick replies, play your own sound
   files, set its night vision, and report packages that are delivered, taken or left too
   long.
+- A doorbell's MiniBase Chimes each get a ringtone, volume and on/off switch (declared from
+  the eufy app, not tested).
 - The SoloCam S340 can calibrate its pan and tilt and turn a full 360°.
 - Connected sensors for each HomeBase and each paired device, battery health on every
   camera that reports it, and firmware update entities that show the version eufy offers.

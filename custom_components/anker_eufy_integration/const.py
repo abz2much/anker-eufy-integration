@@ -331,6 +331,8 @@ EXC_SETTING_UNCONFIRMED: Final = "setting_unconfirmed"
 EXC_SETTING_VALUE_INVALID: Final = "setting_value_invalid"
 # A lamp switched while the setting that enables its control reads off; nothing sent.
 EXC_LIGHT_CONTROL_OFF: Final = "light_control_off"
+# A MiniBase Chime switched on while its doorbell already has as many on as it takes.
+EXC_CHIME_LIMIT: Final = "chime_limit"
 # An arm or disarm that could not reach the station.
 EXC_STATION_UNREACHABLE: Final = "station_unreachable"
 # The same for a station that connects on demand (a battery camera without a
@@ -732,3 +734,9 @@ ATTR_IN_USE: Final = "in_use"
 # is ended so the next open starts at the new size (an MPEG-TS stream cannot carry a
 # size change).
 PICTURE_CHANGING_SETTINGS: Final = frozenset({"live_streaming_resolution"})
+
+# A doorbell's MiniBase Chimes (``chimes.py``): translation keys and the unique-id suffixes
+# of each chime's ringtone, volume and switch on the doorbell's device.
+CHIME_TONE_KEY: Final = "chime_tone"
+CHIME_VOLUME_KEY: Final = "chime_volume"
+CHIME_ENABLED_KEY: Final = "chime_enabled"
