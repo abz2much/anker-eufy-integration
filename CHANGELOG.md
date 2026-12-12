@@ -5,6 +5,13 @@ All notable changes to this project. The project follows
 release may change entities, options or actions. From 0.1.0 on, release-please writes the
 entries from the conventional commits.
 
+## [0.8.27](https://github.com/abz2much/anker-eufy-integration/compare/v0.8.26...v0.8.27) (2026-12-12)
+
+
+### Bug Fixes
+
+* keep saved HEVC clips playing past a picture size change ([deda3b4](https://github.com/abz2much/anker-eufy-integration/commit/deda3b4176f867bc6c880fff5f48ea33ced20c05))
+
 ## [0.8.26](https://github.com/abz2much/anker-eufy-integration/compare/v0.8.25...v0.8.26) (2026-12-12)
 
 
