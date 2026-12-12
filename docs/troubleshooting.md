@@ -35,7 +35,10 @@ arrive; `conn_init_reply` the shape of the station's last handshake reply; after
 rejected key, `key_probe` which other key Home Assistant holds opens the station's reply,
 by key number), LAN warnings,
 storage figures, event-video copy counters (`recording_sync`; each camera's recordings
-given up for Local Advanced Encryption in `pin_protected_by_camera`), cloud push state
+given up for Local Advanced Encryption in `pin_protected_by_camera`; `codec_changes`
+counts the MP4s the sync stored after a recording's first because its video codec
+changed, `station_recordings.fetch_codec_changes` those a Save stored, and
+`station_recordings.plays.codec_changes` the changes plays went on past), cloud push state
 (`push`), whether the security mode in force sends each device's detections
 (`detection_delivery`), whether each camera gets a live stream and why (`live_support`:
 its grade, `verified`, `declared` or `unknown`, and the library's reason), options,
