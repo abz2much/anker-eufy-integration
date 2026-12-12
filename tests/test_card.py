@@ -74,6 +74,10 @@ async def test_the_card_resource_is_created_with_the_file_hash(
         response = await client.get(bundled.url)
         assert response.status == HTTPStatus.OK
         assert await response.read() == bundled.file.read_bytes()
+    for filename in ("anker-eufy-talkback.js", "anker-eufy-talkback-worklet.js"):
+        response = await client.get(f"/anker_eufy_integration/{filename}")
+        assert response.status == HTTPStatus.OK
+        assert await response.read() == card.CARD_FILE.with_name(filename).read_bytes()
 
 
 @pytest.mark.parametrize(
