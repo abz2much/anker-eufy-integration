@@ -5,6 +5,23 @@ All notable changes to this project. The project follows
 release may change entities, options or actions. From 0.1.0 on, release-please writes the
 entries from the conventional commits.
 
+## [0.8.26](https://github.com/abz2much/anker-eufy-integration/compare/v0.8.25...v0.8.26) (2026-12-12)
+
+
+### Features
+
+* adopt anker-eufy-security 0.2.7 ([cd3416b](https://github.com/abz2much/anker-eufy-integration/commit/cd3416b154360466e019547f7cf0be38377df5f7))
+* **card:** talk through a doorbell from the camera card ([4a991d6](https://github.com/abz2much/anker-eufy-integration/commit/4a991d69de13ca0e1f6d2fa9cb8d6f6becd9ca08))
+* **chimes:** a doorbell's MiniBase Chimes as ringtone, volume and switch entities ([c7dbe85](https://github.com/abz2much/anker-eufy-integration/commit/c7dbe85f128320b9888228a045f98d694399f48a))
+* **events:** baby-care and pet camera detections ([0cac153](https://github.com/abz2much/anker-eufy-integration/commit/0cac1535e1027fe05614a1f149513e5b2834e330))
+* refresh latest event image on recording activity ([3b789b0](https://github.com/abz2much/anker-eufy-integration/commit/3b789b08c7c36520e1181771d71c0b10a06d4ac7))
+* size the live view zoom by the model and follow the library's zoom gate ([84361cc](https://github.com/abz2much/anker-eufy-integration/commit/84361cc2ad2f5f6729d694792778d263b6613a03))
+
+
+### Bug Fixes
+
+* **recordings:** play and save a recording past a video-codec change ([7ee07fd](https://github.com/abz2much/anker-eufy-integration/commit/7ee07fd68720a615a1c3b271ae1a762f714bfc39))
+
 ## [0.8.25](https://github.com/abz2much/anker-eufy-integration/compare/v0.8.24...v0.8.25) (2026-12-11)
 
 
