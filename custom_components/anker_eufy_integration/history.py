@@ -66,6 +66,7 @@ from anker_eufy_security import (
 
 from . import snapshots
 from .const import CLIP_REMUX_TIMEOUT_SECONDS, DOMAIN
+from .mp4_sample_entries import split_sample_entries
 
 if TYPE_CHECKING:
     from .runtime import EufyConfigEntry
@@ -85,11 +86,16 @@ _FALLBACK_NAME: Final = "camera"
 _PART_SUFFIX: Final = ".part"
 _STALE_PART: Final = timedelta(days=1)
 # ffmpeg around the input and output paths: copy every stream into an MP4, never
-# encode. The video tag is the codec's ``mp4_tag`` (``hvc1`` for HEVC, which Safari and
-# Home Assistant's media browser need; none for H.264, ffmpeg's ``avc1``).
+# encode. The video is tagged by the codec's ``mp4_tag`` (none for H.264, ffmpeg's
+# ``avc1``); HEVC ends as ``hvc1``, which Safari and Home Assistant's media browser need.
 REMUX_ARGS_BEFORE: Final[tuple[str, ...]] = ("-hide_banner", "-loglevel", "error", "-y", "-i")
 REMUX_COPY_ARGS: Final[tuple[str, ...]] = ("-map", "0", "-c", "copy")
 REMUX_OUTPUT_ARGS: Final[tuple[str, ...]] = ("-movflags", "+faststart", "-f", "mp4")
+# ffmpeg keeps only the first VPS/SPS/PPS of an ``hvc1`` MP4, so a clip that changes
+# picture size (a battery camera's 720p-1080p-1296p opening) stops at the first change.
+# It is written ``hev1``, which keeps them all, then given an ``hvc1`` sample entry per
+# picture format (``mp4_sample_entries``).
+_IN_BAND_TAGS: Final[dict[str, str]] = {"hvc1": "hev1"}
 # How many detections' still names are kept for pairing a recording with its still.
 _NOTES_MAX: Final = 2000
 
@@ -516,18 +522,20 @@ async def _async_remux(
     """Copy the streams of the MPEG-TS ``source`` into the MP4 ``target`` with ffmpeg.
 
     ``codec`` is the clip's video codec; its ``mp4_tag`` tags the video, none without one.
+    HEVC goes through ``hev1`` to an ``hvc1`` sample entry per picture format.
 
     An asyncio subprocess, bounded by ``CLIP_REMUX_TIMEOUT_SECONDS``; never an encode.
-    Raises :class:`ClipStoreError` when ffmpeg is missing, fails or overruns; a
-    cancelled remux never leaves the process running.
+    Raises :class:`ClipStoreError` when ffmpeg is missing, fails or overruns, or its MP4
+    cannot be given its sample entries; a cancelled remux never leaves the process running.
     """
+    tag = codec.mp4_tag if codec is not None else None
     try:
         proc = await asyncio.create_subprocess_exec(
             *command,
             *REMUX_ARGS_BEFORE,
             str(source),
             *REMUX_COPY_ARGS,
-            *(("-tag:v", tag) if codec is not None and (tag := codec.mp4_tag) else ()),
+            *(("-tag:v", _IN_BAND_TAGS.get(tag, tag)) if tag else ()),
             *REMUX_OUTPUT_ARGS,
             str(target),
             stdin=asyncio.subprocess.DEVNULL,
@@ -551,6 +559,13 @@ async def _async_remux(
     if proc.returncode != 0:
         message = stderr.decode(errors="replace").strip().splitlines()[-1:] or [""]
         raise ClipStoreError(f"ffmpeg exit {proc.returncode}: {message[0][:200]}")
+    if tag in _IN_BAND_TAGS:
+        try:
+            await asyncio.to_thread(
+                split_sample_entries, target, _IN_BAND_TAGS[tag].encode(), tag.encode()
+            )
+        except ValueError as err:
+            raise ClipStoreError(f"clip MP4: {err}") from err
 
 
 def _write(path: Path, image: bytes) -> None:
