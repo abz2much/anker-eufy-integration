@@ -626,7 +626,7 @@ def test_every_unsupported_refusal_maps_the_handshake_reply_first() -> None:
     ``UnsupportedConnInitError`` (also an ``UnsupportedError``) first, so a station's
     handshake reply never reads as one: an awaiting ``try`` handles it in an earlier
     ``except``, an ``isinstance`` mapper tests it earlier in the function or in the same
-    condition. A name is read bare or as an attribute (``eufy_home_security.X``); an
+    condition. A name is read bare or as an attribute (``anker_eufy_security.X``); an
     ``import ... as`` alias, a ``match`` on the class and a test in a helper the function
     calls are not seen."""
     package = Path(__file__).parents[1] / "custom_components" / DOMAIN

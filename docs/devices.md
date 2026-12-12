@@ -95,7 +95,7 @@ are offered, but none is tested:
 | Model | Device | Offered |
 |---|---|---|
 | T8161 | eufyCam 3C, on a HomeBase | as the T8160: detections, stills, live video, settings |
-| T8410 | Indoor Cam Pan&Tilt 2K, standalone | live video, pan/tilt one step; no presets, no zoom |
+| T8410 | Indoor Cam Pan&Tilt 2K, standalone | live video, pan/tilt one step, **Sound** and **Crying** sensors; no presets, no zoom |
 | T90M0 | eufy Motion Sensor E20 | as the T8910: Motion and a motion-only Detection event |
 | T8900 | Entry Sensor, on a HomeBase | door (binary sensor, on = open; follows each open and close), low battery, tamper (binary sensor, on when taken off its mount; added by the library, as the eufy app offers none for this model) |
 | T90E0 | eufy Entry Sensor E20, on a HomeBase | door (binary sensor, on = open; follows each open and close), tamper |
@@ -103,6 +103,8 @@ are offered, but none is tested:
 | T90S0 | eufy Smoke Sensor E10, on a HomeBase | **Smoke** (on in an alarm), **Problem**, **End of life**, **Low battery**, **Alarm muted** and **Testing** binary sensors, from its status; the eufy app's card shows all but **Testing**, the library's reading of the test flags. The HomeBase reports a change at once |
 | T8931 | Smoke Alarm Listener, on a HomeBase | as the T90S0 |
 | T8203 | Video Doorbell Dual (Wired) | as other doorbells; live video and **Capture live image** on its own, and behind a HomeBase where the library sends its open (declared; live view on its own reported working by users, in a form close to the library's). A live view that pauses keeps running until 28 s without a picture ([usage.md](usage.md#live-video)) |
+| T8352, T8354 | baby cameras | camera entities with **Sound** and **Crying** sensors ([below](#sound-and-crying-sensors)); their cloud pushes reach them, codes with another meaning (safety zone, temperature alarm) go to the bus event ([usage.md](usage.md#baby-and-pet-cameras)). The library has seen a T8354's sound push |
+| T8360, T7200, T7203 | baby camera, pet cameras | camera entities, no **Sound** or **Crying** sensor (no bundled settings data); a pet camera's dog detections turn on **Pet**, its pet-only codes (moving, barking, diary, temperature alarm) go to the bus event ([usage.md](usage.md#baby-and-pet-cameras)) |
 
 Report what works and what does not ([below](#reporting-a-new-device)).
 
@@ -166,6 +168,20 @@ does, declared (eufy app); not tested on an S4. The T8174 and T8180 (3× and 5×
 app) get pan/tilt, presets and zoom only behind a HomeBase where the eufy app reaches them
 over P2P (decided per station and firmware, as for live video); on their own the eufy app
 reaches them over WebRTC, which the library does not implement for these commands.
+
+### Sound and crying sensors
+
+A camera gets a **Sound** sensor where its model's data has the eufy app's sound
+notification setting, a **Crying** sensor where it has the crying one; its
+**Detection** event then also fires `sound` or `crying` ([usage.md](usage.md#detections)).
+Declared from the eufy app, not tested on hardware:
+
+| Offered | Models |
+|---|---|
+| Sound and Crying | T817L, T8352, T8354, T8400, T8401, T8410, T8410C, T8411, T8416, T8417, T8440, T8441, T8442, T8W11C |
+| Sound only | T8174, T8414, T8419, T8W11 |
+
+Every other model gets neither; its sound and crying pushes go to the bus event.
 
 Every device also gets:
 

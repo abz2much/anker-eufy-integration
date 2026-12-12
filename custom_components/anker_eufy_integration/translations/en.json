@@ -828,6 +828,12 @@
           "on": "Detected"
         }
       },
+      "sound_detected": {
+        "name": "Sound"
+      },
+      "crying_detected": {
+        "name": "Crying"
+      },
       "disk_problem": {
         "name": "Disk problem"
       },
@@ -945,7 +951,9 @@
               "loitering": "Someone loitering",
               "radar_motion": "Radar motion",
               "away_from_home": "Away from home",
-              "radar": "Radar detection"
+              "radar": "Radar detection",
+              "sound": "Sound",
+              "crying": "Crying"
             }
           }
         }
