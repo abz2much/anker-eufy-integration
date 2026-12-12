@@ -2,8 +2,8 @@
 
 The library bounds each step itself; a cap only catches a path it leaves unbounded. A cap
 below the library's worst case would end a job in a bare timeout before the library's own
-failure (upstream #279). The terms are this library's: its preset re-read after a live
-image runs after the stream's stop, so it first waits for that stop's receipt.
+failure (upstream #279). The preset re-read of a pan/tilt camera's live image or preset
+image runs on that stream, before its stop (library 0.2.7, its port of upstream #310).
 """
 
 from __future__ import annotations
@@ -57,12 +57,6 @@ def _slot_query() -> float:
     )
 
 
-def _reread_after_stop() -> float:
-    """The preset re-read of a pan/tilt camera after its live image: the stream's stop is
-    pending, so the query waits for its receipt first."""
-    return session_module.MEDIA_STOP_RECEIPT_WAIT + _slot_query()
-
-
 def test_the_live_keyframe_cap_covers_the_open_and_its_keyframe_window() -> None:
     """The automatic live keyframe (``Station.async_snapshot``, no preset re-read)."""
     assert LIVE_SNAPSHOT_TIMEOUT_SECONDS == 59
@@ -73,12 +67,10 @@ def test_the_live_keyframe_cap_covers_the_open_and_its_keyframe_window() -> None
 @pytest.mark.parametrize(
     ("full", "hold"), [(False, FRESH_KEYFRAME_WINDOW), (True, FULL_RESOLUTION_TIMEOUT)]
 )
-def test_the_live_image_cap_covers_the_preset_reread_after_the_stop(
-    full: bool, hold: float
-) -> None:
+def test_the_live_image_cap_covers_the_preset_reread_on_the_stream(full: bool, hold: float) -> None:
     """A live image of a pan/tilt camera: the open, the keyframe window or the
-    full-resolution hold, then the preset re-read after the stream's stop."""
-    bound = _live_open() + hold + _reread_after_stop()
+    full-resolution hold, then the preset re-read on that stream before its stop."""
+    bound = _live_open() + hold + _slot_query()
     assert 0 < snapshots.capture_timeout(full) - bound <= CAP_MARGIN
 
 
@@ -88,11 +80,11 @@ def test_the_slot_read_cap_covers_the_stop_receipt_wait_and_query() -> None:
     assert 0 < PRESET_REFRESH_TIMEOUT_SECONDS - bound <= CAP_MARGIN
 
 
-def test_the_preset_capture_cap_covers_the_goto_stream_and_reread_after_the_stop() -> None:
+def test_the_preset_capture_cap_covers_the_goto_stream_and_reread_on_the_stream() -> None:
     """The go-to after a pending live stop (sent once, no busy retry), the preset stream's
-    open (its settle falls inside the first frame), then the re-read after its stop."""
+    open (its settle falls inside the first frame), then the re-read on that stream."""
     assert PRESET_SETTLE_SECONDS <= session_module.MEDIA_LIVE_FIRST_FRAME_TIMEOUT
-    bound = session_module.COMMAND_TIMEOUT + _live_open() + _reread_after_stop()
+    bound = session_module.COMMAND_TIMEOUT + _live_open() + _slot_query()
     assert 0 < PRESET_CAPTURE_TIMEOUT_SECONDS - bound <= CAP_MARGIN
 
 

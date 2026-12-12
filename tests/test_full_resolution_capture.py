@@ -190,7 +190,7 @@ async def test_only_a_full_resolution_capture_gets_the_librarys_hold_on_top_of_t
 
 def test_the_capture_cap_adds_the_librarys_full_resolution_hold_only_when_asked() -> None:
     """At the real constants: the plain live image cap, plus the library's longest hold."""
-    assert snapshots.capture_timeout(False) == LIVE_IMAGE_TIMEOUT_SECONDS == 112
+    assert snapshots.capture_timeout(False) == LIVE_IMAGE_TIMEOUT_SECONDS == 92
     assert snapshots.capture_timeout(True) == LIVE_IMAGE_TIMEOUT_SECONDS + FULL_RESOLUTION_TIMEOUT
 
 

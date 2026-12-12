@@ -156,6 +156,7 @@ from anker_eufy_security import (
     SecurityEvent,
     Station,
     StillFormat,
+    UnsupportedConnInitError,
     UnsupportedError,
     VideoCodec,
     VideoEncryptedPictureError,
@@ -1190,6 +1191,14 @@ class SnapshotManager:
             try:
                 async with asyncio.timeout(THUMBNAIL_TIMEOUT_SECONDS):
                     still = await station.async_event_thumbnail(event)
+            except UnsupportedConnInitError:
+                # Before UnsupportedError, which it is; the station's repair carries it.
+                _LOGGER.debug(
+                    "Thumbnail of %s: not looked up, the station's connection form is not"
+                    " supported, in %.1f s",
+                    serial,
+                    _elapsed(start),
+                )
             except UnsupportedError:
                 _LOGGER.debug(
                     "Thumbnail of %s: none to look up, in %.1f s", serial, _elapsed(start)

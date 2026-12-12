@@ -24,6 +24,7 @@ from anker_eufy_security import (
     EufySecurity,
     EufySecurityError,
     KeyRejectedError,
+    UnsupportedConnInitError,
 )
 from anker_eufy_security.p2p.messages import STANDALONE_RECEIPT_LEN
 from anker_eufy_security.testing import FakeCloud, FakeStation
@@ -88,6 +89,12 @@ _FAILURES: list[tuple[DisconnectCause, EufySecurityError | None, EufySecurityErr
         None,
         CipherKeyMissingError("no key in the record", cipher_id=70, retry_after=3600.0),
         "cipher_key_missing",
+    ),
+    (
+        DisconnectCause.UNSUPPORTED,
+        UnsupportedConnInitError("3 bytes", length=3, version=1, encryption=0),
+        None,
+        "connection_unsupported",
     ),
 ]
 

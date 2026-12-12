@@ -341,6 +341,9 @@ EXC_SESSION_REPLACED_SEE_REPAIRS: Final = "session_replaced_see_repairs"
 EXC_STATION_KEY_REJECTED: Final = "station_key_rejected"
 # An arm or disarm refused because eufy serves no key the station can use.
 EXC_STATION_KEY_UNUSABLE: Final = "station_key_unusable"
+# A command refused because the station's handshake reply has a form the library does not
+# read (UnsupportedConnInitError); no retry or key fetch changes it.
+EXC_CONNECTION_UNSUPPORTED: Final = "connection_unsupported"
 # An arm or disarm that needed eufy's cloud, which refused or was down.
 EXC_CLOUD_UNAVAILABLE: Final = "cloud_unavailable"
 # No cached device list and no cloud to fetch one from: setup retries.
@@ -460,6 +463,8 @@ ISSUE_CIPHER_KEY_MISSING: Final = "cipher_key_missing"
 # eufy serves a station a key that does not parse (the legacy RSA handshake); no
 # re-fetch helps, so the issue is not fixable.
 ISSUE_KEY_UNUSABLE: Final = "key_unusable"
+# A station whose handshake reply has a form the library does not read yet; not fixable.
+ISSUE_CONNECTION_UNSUPPORTED: Final = "connection_unsupported"
 # The account lists no devices in any eufy cloud region, and none is asked again.
 ISSUE_NO_DEVICES: Final = "no_devices"
 # Invitations sent to the account that it has not accepted in the eufy app.
@@ -590,10 +595,10 @@ ATTR_PRESET_INDEX: Final = "preset_index"
 # COMMAND_TIMEOUT); the preset stream's open: a pending live stop's receipt (20 s,
 # MEDIA_STOP_RECEIPT_WAIT), on a multi-camera open behind a HomeBase 3 the lens read (3 s
 # plus 1 s PARAM_SETTLE) and the drain (5 s), the first frame (25 s; the 7 s settle falls
-# inside it); then the preset re-read after the stream's stop: that stop's receipt (20 s)
-# and four query attempts of 6 s each, 3 s apart (24 + 9 s): 113 s in all. The library
-# bounds each step itself; this only caps the whole.
-PRESET_CAPTURE_TIMEOUT_SECONDS: Final = 117
+# inside it); then the preset re-read on that stream before its stop, four query attempts
+# of 6 s each, 3 s apart (24 + 9 s): 93 s in all. The library bounds each step itself;
+# this only caps the whole.
+PRESET_CAPTURE_TIMEOUT_SECONDS: Final = 97
 # A HA-side cap on one slot read (Station.async_refresh_presets), above the library's
 # worst case: a pending live stop's receipt (20 s), then four query attempts of 6 s each,
 # 3 s apart (24 + 9 s): 53 s in all.
@@ -618,11 +623,10 @@ TRIGGER_FRAME_TIMEOUT_SECONDS: Final = 45
 # window (0.5 s): 54.5 s in all.
 LIVE_SNAPSHOT_TIMEOUT_SECONDS: Final = 59
 # A live image (Station.async_camera_image and async_event_image, LIVE): the live
-# keyframe's 54.5 s, then on a pan/tilt camera the library's preset re-read after the
-# stream's stop: that stop's receipt (20 s) and four query attempts of 6 s each, 3 s apart
-# (24 + 9 s): 107.5 s in all. A full-resolution image adds the library's hold
-# (snapshots.capture_timeout).
-LIVE_IMAGE_TIMEOUT_SECONDS: Final = 112
+# keyframe's 54.5 s, then on a pan/tilt camera the library's preset re-read on that
+# stream before its stop, four query attempts of 6 s each, 3 s apart (24 + 9 s): 87.5 s
+# in all. A full-resolution image adds the library's hold (snapshots.capture_timeout).
+LIVE_IMAGE_TIMEOUT_SECONDS: Final = 92
 # The thumbnail tier (Station.async_event_thumbnail): the library's own bounds are a
 # pending live stop's receipt (20 s), a 15 s history query
 # (StationSession.async_history_record) and a 12 s still fetch (the method's timeout
@@ -632,12 +636,15 @@ LIVE_IMAGE_TIMEOUT_SECONDS: Final = 112
 THUMBNAIL_TIMEOUT_SECONDS: Final = 50
 FFMPEG_DECODE_TIMEOUT_SECONDS: Final = 20
 # The Refresh image job (Station.async_camera_image): the library waits for a pending
-# live stop's receipt (20 s), walks the history back one page per day over
+# live stop's receipt (20 s), walks the history back at least one page per day over
 # CAMERA_IMAGE_DAYS = 7 days, each page bounded at 15 s
-# (StationSession.async_list_history), then fetches the still in at most 12 s: 137 s.
-# The trigger-frame cap is the same 125 s plus TRIGGER_FRAME_TIMEOUT_SECONDS instead of
-# the still fetch. Like the caps above, these only bound the worker: a page at its own
-# bound raises inside the library first.
+# (StationSession.async_list_history), then fetches the still in at most 12 s: 137 s
+# with one page a day. The trigger-frame cap is the same 125 s plus
+# TRIGGER_FRAME_TIMEOUT_SECONDS instead of the still fetch. The pages hold every
+# device's rows of the day (the library picks the camera's), so a day whose other
+# devices' rows come before the camera's newest one takes more pages, and a page left
+# unanswered is asked once more; the library bounds no walk, so a slow station can still
+# reach a cap; the job then fails like a library failure and the image is kept.
 REFRESH_THUMBNAIL_TIMEOUT_SECONDS: Final = 140
 REFRESH_TRIGGER_FRAME_TIMEOUT_SECONDS: Final = 170
 # How long the copy of a matched recording (recording_match.py) waits for its trigger
