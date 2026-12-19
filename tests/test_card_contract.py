@@ -16,11 +16,12 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Final
 
 import pytest
 import yaml
-from anker_eufy_security import MAX_PRESET_SLOTS
+from anker_eufy_security import MAX_PRESET_SLOTS, TalkbackBlocker
 from anker_eufy_security.devices import (
     MODES_SECTION,
     SETTING_SECTIONS,
@@ -34,6 +35,8 @@ from anker_eufy_security.devices.model_settings import (
 )
 from homeassistant.components.websocket_api.const import DOMAIN as WEBSOCKET_DOMAIN
 from homeassistant.core import HomeAssistant
+from homeassistant.setup import async_setup_component
+from pytest_homeassistant.typing import WebSocketGenerator
 
 from custom_components.anker_eufy_integration import (
     card,
@@ -382,6 +385,30 @@ async def test_the_card_sends_registered_talkback_commands_with_their_schema_fie
     _, schema = hass.data[WEBSOCKET_DOMAIN][command_type]
     accepted = {str(key) for key in schema.schema} - {"type", "id"}
     assert sent == accepted == fields
+
+
+async def test_the_talkback_status_fields_the_card_reads_are_sent(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The card reads only fields the status reply carries, and words every blocker it sends."""
+    read = set(re.findall(r"\bsupport\.(\w+)", _SOURCE))
+    assert {"available", "mode", "blocked"} <= read
+    assert await async_setup_component(hass, "websocket_api", {})
+    talkback.async_setup(hass)
+    descriptor = SimpleNamespace(push_to_talk=True, talk_limit=60.0)
+    monkeypatch.setattr(
+        talkback,
+        "_target",
+        lambda _hass, _entity: SimpleNamespace(descriptor=descriptor, blockers=()),
+    )
+    client = await hass_ws_client(hass)
+    await client.send_json(
+        {"id": 1, "type": "anker_eufy_integration/talkback/status", "entity_id": "camera.front"}
+    )
+    assert read <= set((await client.receive_json())["result"])
+    worded = re.search(r"const TALK_BLOCKED = \{([^}]*)\}", _SOURCE)
+    assert worded
+    assert set(re.findall(r"(\w+):", worded[1])) == {str(b) for b in TalkbackBlocker}
 
 
 def _names_ws(name: str, source: str = _SOURCE) -> str:
