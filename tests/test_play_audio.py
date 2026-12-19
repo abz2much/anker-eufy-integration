@@ -14,6 +14,7 @@ from typing import Any, Final
 
 import pytest
 from anker_eufy_security import DeviceTimeoutError, EufySecurity, Station, entity_unique_id
+from anker_eufy_security.p2p.messages import decode_json_payload
 from anker_eufy_security.testing import SYNTHETIC, FakeCloud, FakeStation, camera_device
 from conftest import set_up_warm
 from homeassistant.components.camera import DOMAIN as CAMERA_DOMAIN
@@ -116,8 +117,9 @@ async def test_the_action_plays_the_file_on_the_doorbell(
 
     assert calls == [("transcode", audio_file)]
     # Through the library's talkback, at the fake HomeBase: start, two frames, end.
-    assert [p["commandType"] for p in fake_station.doorbell_payloads] == [1001, 1002]
-    assert len(fake_station.audio_frames_received) == 2
+    commands = [decode_json_payload(body) or {} for *_, body in fake_station.talkback_commands]
+    assert [c.get("commandType") for c in commands] == [1001, 1002]
+    assert len(fake_station.talkback_audio) == 2
     await _unload(hass, entry)
 
 
