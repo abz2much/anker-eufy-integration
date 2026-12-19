@@ -5,7 +5,6 @@ import base64
 import json
 import logging
 import time
-from collections.abc import Awaitable, Callable
 from datetime import datetime
 from io import BytesIO
 from pathlib import Path
@@ -18,11 +17,11 @@ from anker_eufy_security import (
     CommandUnsupportedError,
     DeviceBusyError,
     DeviceTimeoutError,
-    FrameStream,
     PresetSlotsFullError,
     PtzAction,
     PtzActionUnsupportedError,
     Station,
+    StreamBroadcast,
     UnsupportedError,
     ZoomRefusal,
     ZoomRefusedError,
@@ -69,7 +68,6 @@ from custom_components.anker_eufy_integration import (
     runtime,
     snapshots,
     still_cache,
-    streaming,
 )
 from custom_components.anker_eufy_integration.const import (
     DOMAIN,
@@ -1948,19 +1946,10 @@ def _gate_on_open_views(monkeypatch: pytest.MonkeyPatch) -> list[MediaStream]:
     return opened
 
 
-def _live_openers(
-    monkeypatch: pytest.MonkeyPatch,
-) -> dict[str, Callable[[], Awaitable[FrameStream]]]:
-    """Record each camera's live open (``make_broadcast``'s ``open_stream``) at setup."""
-    openers: dict[str, Callable[[], Awaitable[FrameStream]]] = {}
-    make = streaming.make_broadcast
-
-    def _make(station, device_sn, open_stream):
-        openers[device_sn] = open_stream
-        return make(station, device_sn, open_stream)
-
-    monkeypatch.setattr(streaming, "make_broadcast", _make)
-    return openers
+async def _subscribe_until_end(broadcast: StreamBroadcast) -> None:
+    """Subscribe to ``broadcast`` until its stream ends."""
+    async for _chunk in broadcast.subscribe():
+        pass
 
 
 async def test_a_live_open_cancelled_while_zooming_writes_the_zoom_number_again(
@@ -1968,7 +1957,6 @@ async def test_a_live_open_cancelled_while_zooming_writes_the_zoom_number_again(
 ):
     """An open cancelled while it sends the chosen zoom closes the stream and writes the
     number again, as a stream's normal close does."""
-    openers = _live_openers(monkeypatch)
     opened = _gate_on_open_views(monkeypatch)
     entry = await set_up_warm(hass, seed_warm_cache)
     coordinator = entry.runtime_data.coordinators[SN]
@@ -1981,15 +1969,18 @@ async def test_a_live_open_cancelled_while_zooming_writes_the_zoom_number_again(
         await asyncio.Event().wait()
 
     monkeypatch.setattr(Station, "async_set_zoom", _held)
-    opening = asyncio.ensure_future(openers[SN]())
+    manager = runtime.streaming(entry)
+    assert manager is not None
+    broadcast = manager.broadcast(SN)
+    assert broadcast is not None
+    viewer = asyncio.ensure_future(_subscribe_until_end(broadcast))
     async with asyncio.timeout(10):
         await sending.wait()
     coordinator.async_update_listeners()
     assert state_of(hass, zoom_id) == "unavailable"
 
-    opening.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await opening
+    await broadcast.aclose()
+    await viewer
     assert len(opened) == 1
     assert opened[0].closed
     await wait_until(lambda: state_of(hass, zoom_id) != "unavailable", timeout=5)
@@ -2003,22 +1994,28 @@ async def test_a_live_close_that_raises_still_writes_the_zoom_number_again(
     hass: HomeAssistant, fake_cloud, seed_warm_cache, built_clients, fake_station, monkeypatch
 ):
     """The number is written again after the stream's close even when the close raises."""
-    openers = _live_openers(monkeypatch)
     opened = _gate_on_open_views(monkeypatch)
     entry = await set_up_warm(hass, seed_warm_cache)
     zoom_id = entity_id_for(hass, "number", SN, "live_zoom")
-    stream = await openers[SN]()
+    manager = runtime.streaming(entry)
+    assert manager is not None
+    broadcast = manager.broadcast(SN)
+    assert broadcast is not None
+    viewer = asyncio.ensure_future(_subscribe_until_end(broadcast))
     await wait_until(lambda: state_of(hass, zoom_id) == "unavailable", timeout=5)
     close = type(opened[0]).aclose
+    failed = asyncio.Event()
 
     async def _close_fails(self):
         await close(self)
+        failed.set()
         raise ConnectionResetError("close failed")
 
     with monkeypatch.context() as patch:
         patch.setattr(type(opened[0]), "aclose", _close_fails)
-        with pytest.raises(ConnectionResetError):
-            await stream.aclose()
+        await broadcast.aclose()
+    await viewer
+    assert failed.is_set()
     await wait_until(lambda: state_of(hass, zoom_id) != "unavailable", timeout=5)
     assert float(state_of(hass, zoom_id)) == 1.0
 
