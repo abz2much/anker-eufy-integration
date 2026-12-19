@@ -5,6 +5,19 @@ All notable changes to this project. The project follows
 release may change entities, options or actions. From 0.1.0 on, release-please writes the
 entries from the conventional commits.
 
+## [0.8.29](https://github.com/abz2much/anker-eufy-integration/compare/v0.8.28...v0.8.29) (2026-12-19)
+
+
+### Features
+
+* **card:** hold-to-talk for push-to-talk cameras such as the eufyCam 3 (upstream [#309](https://github.com/abz2much/anker-eufy-integration/issues/309)) ([57e8724](https://github.com/abz2much/anker-eufy-integration/commit/57e8724a5fc85636731508b01fc5e9501cff2c5f))
+* **talkback:** close live streams through the library hook and hide talk on half-duplex cameras (upstream [#306](https://github.com/abz2much/anker-eufy-integration/issues/306)) ([fb1ff14](https://github.com/abz2much/anker-eufy-integration/commit/fb1ff144408e3026e5cc84bd30491a725dab53e8))
+
+
+### Bug Fixes
+
+* require anker-eufy-security 0.2.10 ([52a0a68](https://github.com/abz2much/anker-eufy-integration/commit/52a0a68a6301788236b376554a1f06e3c4b62515))
+
 ## [0.8.28](https://github.com/abz2much/anker-eufy-integration/compare/v0.8.27...v0.8.28) (2026-12-19)
 
 
