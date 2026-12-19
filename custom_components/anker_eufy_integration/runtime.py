@@ -409,6 +409,15 @@ class PendingVerification:
         else:
             await self.eufy.async_login(login_id=self.login_id, force=self.take_over, **answers)
 
+    async def async_new_captcha(self) -> None:
+        """Fetch another picture for the pending captcha without a sign-in and take it on;
+        the library's error is raised as it is (a ``LoginChallengeError`` for a code
+        the scope still waits for)."""
+        captcha = await self.eufy.async_new_captcha(login_id=self.login_id or None)
+        self.kind = "captcha"
+        self.captcha_id = captcha.captcha_id
+        self.captcha_image = captcha.captcha_image
+
     async def async_close(self) -> None:
         """Close the held client, which saves the account store."""
         await self.eufy.async_close()

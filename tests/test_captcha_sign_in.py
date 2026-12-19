@@ -12,7 +12,12 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
-from anker_eufy_security import EufySecurity, LoginChallengeError
+from anker_eufy_security import (
+    CloudApiError,
+    EufySecurity,
+    KeyExchangeRefusedError,
+    LoginChallengeError,
+)
 from anker_eufy_security.testing import SYNTHETIC, FakeCloud
 from conftest import set_up_warm
 from homeassistant.config_entries import SOURCE_USER, ConfigEntryState
@@ -21,6 +26,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from test_two_step_verification import two_step
 
+from custom_components.anker_eufy_integration import errors, runtime
 from custom_components.anker_eufy_integration.const import DOMAIN
 
 ANSWER = "WXYZ"
@@ -107,7 +113,7 @@ async def test_an_empty_answer_is_asked_again_without_a_sign_in(
 
     result = await _solve(hass, result, "  ")
     assert result["step_id"] == "captcha"
-    assert result["errors"] == {"captcha_answer": "invalid_captcha"}
+    assert result["errors"] == {"captcha_answer": "captcha_missing"}
     assert captcha_cloud.captcha_answers == []
 
     hass.config_entries.flow.async_abort(result["flow_id"])
@@ -175,16 +181,19 @@ async def test_a_reconfigure_captcha_is_answered_with_the_saved_password(
     await _unload_all(hass)
 
 
-async def test_a_captcha_without_a_picture_still_sends_the_user_to_the_eufy_app(
+async def test_a_captcha_without_a_picture_shows_the_form_without_one(
     hass: HomeAssistant,
     fake_cloud: FakeCloud,
     built_clients: list[EufySecurity],
 ) -> None:
-    """Nothing to show: the old message stands."""
-    fake_cloud.login_error = LoginChallengeError("captcha")
+    """Nothing to show: the form says so and offers another picture, sending nothing."""
+    fake_cloud.login_error = LoginChallengeError("captcha", captcha_id="captcha-1")
     result = await _add(hass)
-    assert result["step_id"] == "user"
-    assert result["errors"] == {"base": "login_challenge"}
+    assert result["step_id"] == "captcha_no_picture"
+    assert result["errors"] == {}
+    assert "captcha_image" not in (result["description_placeholders"] or {})
+
+    hass.config_entries.flow.async_abort(result["flow_id"])
 
 
 @pytest.mark.parametrize(
@@ -200,5 +209,197 @@ async def test_a_picture_that_is_not_a_plain_data_image_is_never_shown(
         "captcha", captcha_id="captcha-1", captcha_image=image
     )
     result = await _add(hass)
+    assert result["step_id"] == "captcha_no_picture"
+    assert image not in str(result["description_placeholders"])
+
+    hass.config_entries.flow.async_abort(result["flow_id"])
+
+
+async def test_another_picture_is_fetched_without_a_sign_in(
+    hass: HomeAssistant,
+    captcha_cloud: FakeCloud,
+    built_clients: list[EufySecurity],
+) -> None:
+    result = await _add(hass)
+    logins = captcha_cloud.calls.count("login")
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"new_captcha": True}
+    )
+    assert result["step_id"] == "captcha"
+    assert result["errors"] == {}
+    assert captcha_cloud.captcha_ids == ["captcha-1", "captcha-2"]
+    assert captcha_cloud.captcha_answers == []
+    assert captcha_cloud.calls.count("login") == logins
+
+    result = await _solve(hass, result)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert captcha_cloud.captcha_answers == [("captcha-2", ANSWER)]
+
+    await _unload_all(hass)
+
+
+async def test_a_reauth_fetches_another_picture(
+    hass: HomeAssistant,
+    captcha_cloud: FakeCloud,
+    built_clients: list[EufySecurity],
+    seed_warm_cache: Callable[..., None],
+) -> None:
+    entry = await set_up_warm(hass, seed_warm_cache)
+    result = await entry.start_reauth_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_PASSWORD: SYNTHETIC.password}
+    )
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"new_captcha": True}
+    )
+    assert result["step_id"] == "captcha"
+    assert captcha_cloud.captcha_ids == ["captcha-1", "captcha-2"]
+
+    result = await _solve(hass, result)
+    assert result["reason"] == "reauth_successful"
+    assert captcha_cloud.captcha_answers == [("captcha-2", ANSWER)]
+    await hass.async_block_till_done()
+
+    await _unload_all(hass)
+
+
+async def test_spaces_in_the_answer_are_dropped(
+    hass: HomeAssistant,
+    captcha_cloud: FakeCloud,
+    built_clients: list[EufySecurity],
+) -> None:
+    result = await _add(hass)
+
+    result = await _solve(hass, result, " W X YZ ")
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert captcha_cloud.captcha_answers == [("captcha-1", ANSWER)]
+
+    await _unload_all(hass)
+
+
+def _answers_raise(monkeypatch: pytest.MonkeyPatch, *errs: Exception) -> list[str]:
+    """Make the held sign-in's next answers raise ``errs`` in turn; returns the answers."""
+    queue = list(errs)
+    sent: list[str] = []
+    real = runtime.PendingVerification.async_answer
+
+    async def answer(self: runtime.PendingVerification, text: str) -> None:
+        sent.append(text)
+        if queue:
+            raise queue.pop(0)
+        await real(self, text)
+
+    monkeypatch.setattr(runtime.PendingVerification, "async_answer", answer)
+    return sent
+
+
+@pytest.mark.parametrize(
+    ("code", "errors"),
+    [(100033, {"base": "invalid_captcha"}), (100032, {})],
+)
+async def test_only_eufys_wrong_answer_code_marks_the_answer_wrong(
+    hass: HomeAssistant,
+    monkeypatch: pytest.MonkeyPatch,
+    captcha_cloud: FakeCloud,
+    built_clients: list[EufySecurity],
+    code: int,
+    errors: dict[str, str],
+) -> None:
+    """100033 is a wrong answer; 100032 after an answer is another scope's own captcha."""
+    result = await _add(hass)
+    _answers_raise(
+        monkeypatch,
+        LoginChallengeError("captcha", captcha_id="captcha-9", captcha_image=_png(), code=code),
+    )
+
+    result = await _solve(hass, result)
+    assert result["step_id"] == "captcha"
+    assert result["errors"] == errors
+
+    hass.config_entries.flow.async_abort(result["flow_id"])
+
+
+@pytest.mark.parametrize("code", [463, 4404])
+async def test_an_answer_refused_for_a_lapsed_key_fetches_a_new_picture(
+    hass: HomeAssistant,
+    monkeypatch: pytest.MonkeyPatch,
+    captcha_cloud: FakeCloud,
+    built_clients: list[EufySecurity],
+    code: int,
+) -> None:
+    result = await _add(hass)
+    _answers_raise(monkeypatch, CloudApiError(code))
+
+    result = await _solve(hass, result)
+    assert result["step_id"] == "captcha"
+    assert result["errors"] == {"base": "captcha_expired"}
+    assert captcha_cloud.captcha_ids == ["captcha-1", "captcha-2"]
+
+    result = await _solve(hass, result)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+
+    await _unload_all(hass)
+
+
+async def test_a_re_key_the_library_already_retried_returns_to_the_first_form(
+    hass: HomeAssistant,
+    monkeypatch: pytest.MonkeyPatch,
+    captcha_cloud: FakeCloud,
+    built_clients: list[EufySecurity],
+) -> None:
+    result = await _add(hass)
+    _answers_raise(monkeypatch, KeyExchangeRefusedError(4404, status=463))
+
+    result = await _solve(hass, result)
     assert result["step_id"] == "user"
-    assert result["errors"] == {"base": "login_challenge"}
+    assert result["errors"]["base"] != "captcha_expired"
+    assert captcha_cloud.captcha_ids == ["captcha-1"]
+
+
+async def test_a_failed_picture_fetch_keeps_the_picture_with_an_error(
+    hass: HomeAssistant,
+    monkeypatch: pytest.MonkeyPatch,
+    captcha_cloud: FakeCloud,
+    built_clients: list[EufySecurity],
+) -> None:
+    result = await _add(hass)
+    shown = _picture(result)
+
+    async def refuse(self: EufySecurity, *, login_id: str | None = None) -> Any:
+        raise CloudApiError(500)
+
+    monkeypatch.setattr(EufySecurity, "async_new_captcha", refuse)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"new_captcha": True}
+    )
+    assert result["step_id"] == "captcha"
+    assert result["errors"] == {"base": errors.flow_error_key(CloudApiError(500))}
+    assert _picture(result) == shown
+
+    hass.config_entries.flow.async_abort(result["flow_id"])
+
+
+async def test_a_picture_fetch_met_with_a_code_challenge_shows_the_code_form(
+    hass: HomeAssistant,
+    monkeypatch: pytest.MonkeyPatch,
+    captcha_cloud: FakeCloud,
+    built_clients: list[EufySecurity],
+) -> None:
+    result = await _add(hass)
+
+    async def code(self: EufySecurity, *, login_id: str | None = None) -> Any:
+        raise LoginChallengeError("verify_code", login_id=login_id or "")
+
+    monkeypatch.setattr(EufySecurity, "async_new_captcha", code)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"new_captcha": True}
+    )
+    assert result["step_id"] == "verify_code"
+
+    hass.config_entries.flow.async_abort(result["flow_id"])
+
+
+def _png() -> str:
+    return "data:image/png;base64,iVBORw0KGgo="
