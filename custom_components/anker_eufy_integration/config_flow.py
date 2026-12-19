@@ -41,12 +41,15 @@ from anker_eufy_security import (
     IMAGE_SOURCES,
     MIN_STATION_SESSIONS,
     STATION_SESSION_LIMIT,
+    CloudApiError,
     EufySecurityError,
     ImageSource,
+    KeyExchangeRefusedError,
     LoginChallengeError,
     SessionReplacedError,
     async_forget_account,
 )
+from anker_eufy_security.cloud.const import REKEY_CODES, CloudCode
 from anker_eufy_security.station import MANAGED_ALARM_MAX_DURATION_S
 
 from . import errors, history, runtime
@@ -66,6 +69,7 @@ from .const import (
     CONF_LIVE_SNAPSHOT,
     CONF_LIVE_VIEW_FORMAT,
     CONF_MODE_HOLDS_DETECTIONS_REPAIR,
+    CONF_NEW_CAPTCHA,
     CONF_RECORD_LENGTH,
     CONF_REFRESH_KEYFRAME,
     CONF_REPEAT_ALARM_TEST,
@@ -85,6 +89,8 @@ from .const import (
     DEFAULT_REPEAT_ALARM_TEST_SECONDS,
     DOMAIN,
     ERROR_CANNOT_CONNECT,
+    ERROR_CAPTCHA_EXPIRED,
+    ERROR_CAPTCHA_MISSING,
     ERROR_INVALID_CAPTCHA,
     ERROR_INVALID_EMAIL,
     ERROR_INVALID_VERIFY_CODE,
@@ -109,6 +115,7 @@ from .const import (
     OPTIONS_SECTION_MORE_COUNTRIES,
     OPTIONS_STEP_INIT,
     STEP_CAPTCHA,
+    STEP_CAPTCHA_NO_PICTURE,
     STEP_REAUTH_CONFIRM,
     STEP_REAUTH_TAKE_OVER,
     STEP_RECONFIGURE,
@@ -148,20 +155,27 @@ RECONFIGURE_SCHEMA = vol.Schema(
     }
 )
 
+# Both optional: the frontend keeps Submit disabled while a required field is empty, and
+# the new-picture switch must submit on its own.
 CAPTCHA_SCHEMA = vol.Schema(
     {
-        vol.Required(CONF_CAPTCHA_ANSWER): TextSelector(
+        vol.Optional(CONF_CAPTCHA_ANSWER): TextSelector(
             TextSelectorConfig(type=TextSelectorType.TEXT)
-        )
+        ),
+        vol.Optional(CONF_NEW_CAPTCHA, default=False): BooleanSelector(),
     }
 )
-# A captcha picture the form may show: a base64 data URI of an image, nothing else.
+# A captcha picture the form may show: a base64 data URI of an image, nothing else,
+# matched whole after whitespace is removed (base64 wrapped at 76 columns decodes the same).
 _CAPTCHA_IMAGE: Final = re.compile(r"data:image/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+=*")
-# Each challenge's answer field and the error of a wrong or empty answer.
-_ANSWER_FIELDS: Final[Mapping[str, tuple[str, str]]] = MappingProxyType(
+# What a refused picture's log line may name of its data URI prefix.
+_PICTURE_PREFIX: Final = re.compile(r"[A-Za-z0-9/;:+.-]{1,40}")
+_BASE64: Final = re.compile(r"[A-Za-z0-9+/=]*")
+# Each challenge's answer field, the error of a wrong answer and of an empty one.
+_ANSWER_FIELDS: Final[Mapping[str, tuple[str, str, str]]] = MappingProxyType(
     {
-        "verify_code": (CONF_VERIFY_CODE, ERROR_INVALID_VERIFY_CODE),
-        "captcha": (CONF_CAPTCHA_ANSWER, ERROR_INVALID_CAPTCHA),
+        "verify_code": (CONF_VERIFY_CODE, ERROR_INVALID_VERIFY_CODE, ERROR_INVALID_VERIFY_CODE),
+        "captcha": (CONF_CAPTCHA_ANSWER, ERROR_INVALID_CAPTCHA, ERROR_CAPTCHA_MISSING),
     }
 )
 VERIFY_CODE_SCHEMA = vol.Schema(
@@ -325,19 +339,44 @@ def _camera_image_placeholders() -> dict[str, str]:
 
 def _asks_for_code(err: LoginChallengeError) -> bool:
     """Whether the flow has a step for the challenge: eufy's two-step verification
-    code, or a captcha whose picture it can show (``_shows_captcha``)."""
-    return err.kind == "verify_code" or _shows_captcha(err)
+    code, or a captcha (shown without its picture when that is not one,
+    :func:`_shown_picture`)."""
+    return err.kind in _ANSWER_FIELDS
 
 
-def _shows_captcha(err: LoginChallengeError) -> bool:
-    """A captcha with an id and a plain base64 data-URI picture: anything else (no
-    picture, or text that is not one) is never put in the form, and the old message
-    sends the user to the eufy app instead."""
-    return (
-        err.kind == "captcha"
-        and bool(err.captcha_id)
-        and _CAPTCHA_IMAGE.fullmatch(err.captcha_image) is not None
+def _shown_picture(image: str) -> str | None:
+    """``image`` without whitespace when it is a whole image data URI, else None.
+
+    A refused picture is logged at DEBUG by its shape only (length, the data URI prefix
+    when it looks like one, whitespace and characters outside base64), never its content.
+    """
+    compact = "".join(image.split())
+    if _CAPTCHA_IMAGE.fullmatch(compact):
+        return compact
+    head, comma, body = compact.partition(",")
+    if not comma:
+        prefix, body = "none", compact
+    else:
+        prefix = head if _PICTURE_PREFIX.fullmatch(head) else "other"
+    _LOGGER.debug(
+        "eufy's captcha picture is not shown: %d chars, prefix %s, whitespace %s, "
+        "outside base64 %s",
+        len(image),
+        prefix,
+        compact != image,
+        not _BASE64.fullmatch(body),
     )
+    return None
+
+
+def _picture_lapsed(err: CloudApiError) -> bool:
+    """Whether a captcha answer's ``err`` is the gateway no longer knowing the key identity
+    the picture came under (HTTP 463, body 4404): the answer needs a new picture.
+
+    A re-key the library already retried (``KeyExchangeRefusedError``) and every other
+    cloud error are not: a new picture would only cost another sign-in.
+    """
+    return not isinstance(err, KeyExchangeRefusedError) and err.code in REKEY_CODES
 
 
 def _session_placeholders() -> dict[str, str]:
@@ -721,8 +760,18 @@ class EufyHomeSecurityConfigFlow(ConfigFlow, domain=DOMAIN):
         """Show eufy's captcha picture and sign in once with the typed answer.
 
         Reached as the code step is, when eufy asks for a captcha instead; a wrong
-        answer shows eufy's new captcha with an error.
+        answer shows eufy's new captcha with an error. Spaces in the answer are dropped.
+        With the new-picture switch on, nothing is answered: another picture is fetched
+        without a sign-in (:meth:`_async_new_picture`). An answer eufy refused before
+        reading it (the picture's key identity lapsed, :func:`_picture_lapsed`) fetches
+        a new picture first, so the next answer is not a new sign-in.
         """
+        return await self._async_step_answer(user_input, "captcha")
+
+    async def async_step_captcha_no_picture(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """The captcha step, shown without a picture that is not an image data URI."""
         return await self._async_step_answer(user_input, "captcha")
 
     async def _async_step_answer(
@@ -738,10 +787,14 @@ class EufyHomeSecurityConfigFlow(ConfigFlow, domain=DOMAIN):
             return await self._async_source_start()
         if user_input is None or pending.kind != kind:
             return self._challenge_form({})
-        field, error = _ANSWER_FIELDS[kind]
-        answer = str(user_input.get(field, "")).strip()
+        if kind == "captcha" and user_input.get(CONF_NEW_CAPTCHA):
+            _LOGGER.debug("Another captcha picture asked from the %s flow", self.source)
+            return await self._async_new_picture(pending, None)
+        field, _, missing = _ANSWER_FIELDS[kind]
+        answer = str(user_input.get(field) or "")
+        answer = "".join(answer.split()) if kind == "captcha" else answer.strip()
         if not answer:
-            return self._challenge_form({field: error})
+            return self._challenge_form({field: missing})
         if self.source == SOURCE_USER:
             return await self._async_answer_new_account(pending, answer)
         return await self._async_answer_entry(pending, answer)
@@ -757,6 +810,10 @@ class EufyHomeSecurityConfigFlow(ConfigFlow, domain=DOMAIN):
         except LoginChallengeError as err:
             if _asks_for_code(err):
                 return self._code_refused(pending, err)
+            error = errors.flow_error_key(err)
+        except CloudApiError as err:
+            if pending.kind == "captcha" and _picture_lapsed(err):
+                return await self._async_picture_lapsed(pending, err)
             error = errors.flow_error_key(err)
         except EufySecurityError as err:
             error = errors.flow_error_key(err)
@@ -797,6 +854,10 @@ class EufyHomeSecurityConfigFlow(ConfigFlow, domain=DOMAIN):
                     if _asks_for_code(err):
                         return self._code_refused(pending, err)
                     outcome = errors.flow_error_key(err)
+                except CloudApiError as err:
+                    if pending.kind == "captcha" and _picture_lapsed(err):
+                        return await self._async_picture_lapsed(pending, err)
+                    outcome = errors.flow_error_key(err)
                 except SessionReplacedError:
                     outcome = ERROR_SESSION_REPLACED
                 except EufySecurityError as err:
@@ -819,25 +880,63 @@ class EufyHomeSecurityConfigFlow(ConfigFlow, domain=DOMAIN):
         """eufy answered with a challenge again: keep the client and ask for it.
 
         The same kind means the answer was wrong (an error, and for a captcha eufy's
-        new picture); another kind (a code after a captcha) is just the next question.
+        new picture), for a captcha only with eufy's wrong-answer code (100033): another
+        login scope's own captcha after an accepted answer (100032) shows with no error.
+        Another kind (a code after a captcha) is just the next question.
         """
-        wrong = err.kind == pending.kind
+        wrong = err.kind == pending.kind and (
+            err.kind != "captcha" or err.code == CloudCode.LOGIN_CAPTCHA_ERROR
+        )
         pending.follow(err)
         return self._challenge_form({"base": _ANSWER_FIELDS[err.kind][1]} if wrong else {})
 
+    async def _async_picture_lapsed(
+        self, pending: runtime.PendingVerification, err: CloudApiError
+    ) -> ConfigFlowResult:
+        """eufy refused the captcha answer before reading it: show a new picture."""
+        _LOGGER.debug(
+            "eufy refused the captcha answer before reading it (%s %s); fetching a new picture",
+            type(err).__name__,
+            err.code,
+        )
+        return await self._async_new_picture(pending, ERROR_CAPTCHA_EXPIRED)
+
+    async def _async_new_picture(
+        self, pending: runtime.PendingVerification, error_key: str | None
+    ) -> ConfigFlowResult:
+        """Fetch another picture without a sign-in and show it, ``error_key`` as the error.
+
+        A failed fetch shows its error on the form with the picture it had. While the
+        scope waits for an e-mailed code, the library fetches nothing and the code form
+        shows.
+        """
+        try:
+            await pending.async_new_captcha()
+        except LoginChallengeError as err:
+            if err.kind == "verify_code":
+                pending.follow(err)
+                return self._challenge_form({})
+            return self._challenge_form({"base": errors.flow_error_key(err)})
+        except EufySecurityError as err:
+            return self._challenge_form({"base": errors.flow_error_key(err)})
+        return self._challenge_form({} if error_key is None else {"base": error_key})
+
     def _challenge_form(self, form_errors: dict[str, str]) -> ConfigFlowResult:
-        """The form for the pending challenge: the code form, or the captcha form."""
+        """The form for the pending challenge: the code form, or the captcha form, shown
+        without its picture when that is not an image data URI (:func:`_shown_picture`)."""
         pending = self._pending
         if pending is None or pending.kind != "captcha":
             return self._verify_code_form(form_errors)
+        if (shown := _shown_picture(pending.captcha_image)) is None:
+            return self.async_show_form(
+                step_id=STEP_CAPTCHA_NO_PICTURE, data_schema=CAPTCHA_SCHEMA, errors=form_errors
+            )
         return self.async_show_form(
             step_id=STEP_CAPTCHA,
             data_schema=CAPTCHA_SCHEMA,
             errors=form_errors,
-            # Checked by _shows_captcha: a plain base64 data URI, so no markup gets in.
-            description_placeholders={
-                "captcha_image": f'<img src="{pending.captcha_image}" alt="CAPTCHA">'
-            },
+            # Checked by _shown_picture: a plain base64 data URI, so no markup gets in.
+            description_placeholders={"captcha_image": f'<img src="{shown}" alt="CAPTCHA">'},
         )
 
     def _verify_code_form(self, form_errors: dict[str, str]) -> ConfigFlowResult:

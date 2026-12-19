@@ -242,8 +242,11 @@ several failed sign-ins. The setup, re-authentication and **Reconfigure** dialog
 show eufy's picture and ask for the characters in it. A wrong answer shows a new
 picture. If eufy also wants an e-mailed code, the code is asked next.
 
-eufy still counts each attempt towards its sign-in limit, so type the answer carefully.
-If eufy sends no picture, the dialog asks you to sign in once in the eufy app instead,
-as before.
+eufy still counts each answer towards its sign-in limit, so type it carefully. Spaces
+are ignored. If the picture is hard to read, or the dialog says it could not show it,
+turn on **Show another picture** and submit: that fetches a new picture and is not a
+sign-in. If eufy forgot the picture before reading the answer, the dialog fetches a new
+one and says so. Solving a captcha in the eufy app does not help Home Assistant's
+sign-in.
 
 It was tested against a fake eufy cloud, not a real captcha.

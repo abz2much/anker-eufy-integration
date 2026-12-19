@@ -40,7 +40,7 @@ for the few things a device will not do locally.
 - Motion, entry and smoke sensors, locks and keypads, with the readings they report.
 - Dashboard cards for cameras and HomeBases. The camera card can sound and stop a siren
   from its live view bar.
-- If eufy asks for a captcha at sign-in, the setup and re-authentication dialogs show it.
+- If eufy asks for a captcha at sign-in, the setup, re-authentication and Reconfigure dialogs show it, with a switch to fetch another picture.
 
 Each feature is described in [docs/features.md](docs/features.md), and model-by-model
 support in [docs/devices.md](docs/devices.md).

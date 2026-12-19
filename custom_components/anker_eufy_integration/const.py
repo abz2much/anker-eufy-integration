@@ -288,7 +288,11 @@ STEP_VERIFY_CODE: Final = "verify_code"
 CONF_VERIFY_CODE: Final = "verify_code"
 # eufy's captcha, shown as a picture, in place of the code step when eufy asks for one.
 STEP_CAPTCHA: Final = "captcha"
+# The same form when eufy's picture is not an image data URI: shown without it.
+STEP_CAPTCHA_NO_PICTURE: Final = "captcha_no_picture"
 CONF_CAPTCHA_ANSWER: Final = "captcha_answer"
+# Fetch another picture instead of answering (no sign-in).
+CONF_NEW_CAPTCHA: Final = "new_captcha"
 
 # Config-flow form errors (config.error in strings.json). Each string is a remedy.
 ERROR_INVALID_EMAIL: Final = "invalid_email"
@@ -301,6 +305,11 @@ ERROR_CANNOT_CONNECT: Final = "cannot_connect"
 ERROR_INVALID_VERIFY_CODE: Final = "invalid_verify_code"
 # eufy did not take the captcha answer; it sent a new captcha.
 ERROR_INVALID_CAPTCHA: Final = "invalid_captcha"
+# The captcha form was submitted with no characters and no request for a new picture.
+ERROR_CAPTCHA_MISSING: Final = "captcha_missing"
+# eufy no longer knew the key identity the picture came under (a re-key refusal of the
+# answer); the form shows a new picture the flow fetched.
+ERROR_CAPTCHA_EXPIRED: Final = "captcha_expired"
 # eufy refused the code answer outright and dropped the pending sign-in; a new sign-in
 # e-mails a new code.
 ERROR_VERIFICATION_REFUSED: Final = "verification_refused"
