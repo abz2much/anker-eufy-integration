@@ -1,0 +1,76 @@
+name: Dev tool updates
+
+# Dependabot cannot update this repo's Python packages: [tool.uv.sources] points the library
+# at a sibling checkout outside the repo, which its fetcher cannot read. This does that job for
+# the unpinned dev tools, weekly, with Dependabot's 3-day cooldown. The Home Assistant test
+# packages stay at hacs.json's floor (pyproject.toml). Runs on GITHUB_TOKEN, so the pull
+# request's CI waits for approval, as release-please's does.
+on:
+  schedule:
+    - cron: "30 4 * * 3"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: dev-tools
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the update branch
+      pull-requests: write # the update pull request
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Relock each tool at its newest release at least 3 days old
+        run: |
+          specs=$(python3 - ruff mypy pytest-timeout <<'EOF'
+          import json, re, sys, urllib.request
+          from datetime import datetime, timedelta, timezone
+
+          cutoff = datetime.now(timezone.utc) - timedelta(days=3)
+          for name in sys.argv[1:]:
+              with urllib.request.urlopen(f"https://pypi.org/pypi/{name}/json") as response:
+                  releases = json.load(response)["releases"]
+              ready = [
+                  version
+                  for version, files in releases.items()
+                  if re.fullmatch(r"\d+(\.\d+)*", version)
+                  and files
+                  and not any(f["yanked"] for f in files)
+                  and min(datetime.fromisoformat(f["upload_time_iso_8601"].replace("Z", "+00:00")) for f in files)
+                  <= cutoff
+              ]
+              print(f"{name}=={max(ready, key=lambda v: tuple(map(int, v.split('.'))))}")
+          EOF
+          )
+          args=()
+          for spec in $specs; do args+=(--upgrade-package "$spec"); done
+          uv lock --no-sources "${args[@]}"
+      - name: Open or update the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          if git diff --quiet uv.lock; then
+            echo "Dev tools are current."
+            exit 0
+          fi
+          branch=chore/dev-tool-updates
+          summary=$(git diff uv.lock | awk '/^ name = /{n=$3} /^-version = /{o=$3} /^\+version = /{print n": "o" -> "$3}' | tr -d '"')
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -q -m "chore(deps-dev): update the dev tools" -m "$summary" uv.lock
+          git push -f "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" "$branch"
+          body=$(printf 'Newest releases at least 3 days old, relocked with `uv lock --no-sources`:\n\n```\n%s\n```' "$summary")
+          if gh pr view "$branch" --json state --jq .state | grep -q OPEN; then
+            gh pr edit "$branch" --body "$body"
+          else
+            gh pr create --head "$branch" --title "chore(deps-dev): update the dev tools" --body "$body"
+          fi
