@@ -5,6 +5,19 @@ All notable changes to this project. The project follows
 release may change entities, options or actions. From 0.1.0 on, release-please writes the
 entries from the conventional commits.
 
+## [0.8.28](https://github.com/abz2much/anker-eufy-integration/compare/v0.8.27...v0.8.28) (2026-12-19)
+
+
+### Features
+
+* **config_flow:** fetch another captcha picture and show a captcha without one ([f649fe3](https://github.com/abz2much/anker-eufy-integration/commit/f649fe316e9d518a8e95dbce26c6bec604587e05))
+
+
+### Bug Fixes
+
+* **repairs:** keep an ignored repair ignored across restarts ([6621ea1](https://github.com/abz2much/anker-eufy-integration/commit/6621ea1386a4a29aade1027eca3f95ce270189f6))
+* require anker-eufy-security 0.2.8 ([b9ef371](https://github.com/abz2much/anker-eufy-integration/commit/b9ef371962772c0cd2edaf1cb98733968c0e0c36))
+
 ## [0.8.27](https://github.com/abz2much/anker-eufy-integration/compare/v0.8.26...v0.8.27) (2026-12-12)
 
 
