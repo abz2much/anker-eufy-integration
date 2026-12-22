@@ -362,8 +362,11 @@ async def test_the_stream_worker_reads_the_view_over_tls_with_a_certificate_for_
     stream = await get_camera_from_entity_id(hass, _camera_id(hass)).async_create_stream()
     assert stream is not None
 
+    # In debug mode asyncio reports a client that refuses the certificate as an error.
+    hass.loop.set_debug(False)
     try:
-        with pytest.raises(av.error.FFmpegError, match="verification"):
+        # -9807 is macOS's own TLS code for an invalid certificate chain.
+        with pytest.raises(av.error.FFmpegError, match="verification|-9807"):
             await hass.async_add_executor_job(
                 _first_packet_size, stream.source, {**stream.pyav_options, "tls_verify": "1"}
             )
