@@ -13,7 +13,7 @@ import asyncio
 import os
 import re
 import shlex
-from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Iterator, Mapping, Sequence
 from datetime import datetime, timedelta
 from ipaddress import IPv4Network
 from pathlib import Path
@@ -43,6 +43,7 @@ from anker_eufy_security.testing import (
     FakeStation,
     build_eufy_security,
     camera_device,
+    short_timeouts,
     warm_store,
 )
 from fake_ffmpeg import FAKE_FFMPEG_PREFIX
@@ -437,21 +438,15 @@ def short_handshake(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture
-def short_commands(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A command the fake station never answers fails after a second, not 6 to 30.
+def short_commands(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """The library's own short waits for tests, and the two its list leaves out.
 
-    The fakes answer over loopback in milliseconds. Not for a test that checks a bound
-    against the library's real timeouts.
+    Not for a test that checks a bound against the library's real timeouts.
     """
-    for name in (
-        "COMMAND_TIMEOUT",
-        "COMMAND_RECEIPT_TIMEOUT",
-        "HISTORY_QUERY_TIMEOUT",
-        "PARAM_QUERY_TIMEOUT",
-        "STORAGE_TIMEOUT",
-        "TONE_CONFIRM_TIMEOUT",
-    ):
-        monkeypatch.setattr(session_module, name, 1.0)
+    monkeypatch.setattr(session_module, "STORAGE_TIMEOUT", 1.0)
+    monkeypatch.setattr(session_module, "TONE_CONFIRM_TIMEOUT", 1.0)
+    with short_timeouts():
+        yield
 
 
 @pytest.fixture
