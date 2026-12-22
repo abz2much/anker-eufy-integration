@@ -89,6 +89,8 @@ from custom_components.anker_eufy_integration.const import (
 )
 from custom_components.anker_eufy_integration.detections import ha_state
 
+pytestmark = pytest.mark.usefixtures("short_commands")
+
 # The loggers whose lines a user's log would carry: the integration's and the library's.
 _OUR_LOGGERS = ("custom_components.anker_eufy_integration", "anker_eufy_security")
 

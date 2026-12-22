@@ -61,6 +61,8 @@ from custom_components.anker_eufy_integration.settings import (
     timestamp_value,
 )
 
+pytestmark = pytest.mark.usefixtures("short_commands")
+
 # Devices paired to the fake HomeBase, one per meaning they carry.
 WATER_SN: Final = "T8920P0000000001"
 GLASS_SN: Final = "T90G0P0000000001"

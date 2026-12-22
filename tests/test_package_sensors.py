@@ -36,6 +36,8 @@ from pytest_homeassistant.common import (
 
 from custom_components.anker_eufy_integration.const import EVENT_EUFY_HOME_SECURITY
 
+pytestmark = pytest.mark.usefixtures("short_commands")
+
 _DOORBELL_SN: Final = "T8214P0000000001"
 _DOORBELL_CHANNEL: Final = 1
 _PLATFORM: Final = "anker_eufy_integration"

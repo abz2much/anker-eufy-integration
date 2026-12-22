@@ -26,6 +26,8 @@ from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.anker_eufy_integration import play_audio
 
+pytestmark = pytest.mark.usefixtures("short_commands")
+
 _DOORBELL_SN: Final = "T8214P0000000001"
 _DOORBELL_CHANNEL: Final = 1
 _DOMAIN: Final = "anker_eufy_integration"

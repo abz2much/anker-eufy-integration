@@ -98,6 +98,8 @@ from custom_components.anker_eufy_integration.const import (
     SIREN_KEY,
 )
 
+pytestmark = pytest.mark.usefixtures("short_commands")
+
 _SET_TONE_FILE: Final = 1201
 _SET_DEVS_TONE_FILE: Final = 1202
 # The device-alarm types the T8160 on a HomeBase 3 is sent: sound, sound and light.

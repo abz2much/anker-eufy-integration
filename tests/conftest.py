@@ -134,6 +134,8 @@ def _media_dir_per_test(hass: HomeAssistant, hass_tmp_config_dir: str) -> None:
 # 3 s), so below this many tests one process finishes first; ten tests per worker above.
 _TESTS_PER_WORKER: Final = 10
 _MIN_DISTRIBUTED_TESTS: Final = 40
+# Most of a test's time is waiting, so a small CI machine runs more workers than CPUs.
+_MIN_WORKERS: Final = 6
 _TEST_DEF = re.compile(r"^(?:async )?def test_", re.MULTILINE)
 
 
@@ -153,11 +155,11 @@ def _estimated_tests(config: pytest.Config) -> int:
 
 
 def pytest_xdist_auto_num_workers(config: pytest.Config) -> int:
-    """Workers for ``-n auto``: none for a few tests, else up to one per CPU."""
+    """Workers for ``-n auto``: none for a few tests, else up to one per CPU (or six)."""
     tests = _estimated_tests(config)
     if tests < _MIN_DISTRIBUTED_TESTS:
         return 0
-    return min(os.cpu_count() or 1, tests // _TESTS_PER_WORKER)
+    return min(max(os.cpu_count() or 1, _MIN_WORKERS), tests // _TESTS_PER_WORKER)
 
 
 # The station's guard-mode parameter in its dump. The fake's `guard_mode` field
@@ -432,6 +434,24 @@ def short_handshake(monkeypatch: pytest.MonkeyPatch) -> None:
     The library waits 6 s for a real station.
     """
     monkeypatch.setattr(session_module, "HANDSHAKE_TIMEOUT", 0.5)
+
+
+@pytest.fixture
+def short_commands(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A command the fake station never answers fails after a second, not 6 to 30.
+
+    The fakes answer over loopback in milliseconds. Not for a test that checks a bound
+    against the library's real timeouts.
+    """
+    for name in (
+        "COMMAND_TIMEOUT",
+        "COMMAND_RECEIPT_TIMEOUT",
+        "HISTORY_QUERY_TIMEOUT",
+        "PARAM_QUERY_TIMEOUT",
+        "STORAGE_TIMEOUT",
+        "TONE_CONFIRM_TIMEOUT",
+    ):
+        monkeypatch.setattr(session_module, name, 1.0)
 
 
 @pytest.fixture

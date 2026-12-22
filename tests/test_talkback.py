@@ -34,6 +34,8 @@ from custom_components.anker_eufy_integration import runtime, talkback
 from custom_components.anker_eufy_integration.camera_target import get_camera_target
 from custom_components.anker_eufy_integration.const import CAMERA_KEY
 
+pytestmark = pytest.mark.usefixtures("short_commands")
+
 _API = "anker_eufy_integration/talkback"
 _ENTITY = "camera.test_doorbell"
 
