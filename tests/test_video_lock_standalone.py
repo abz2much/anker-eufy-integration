@@ -32,6 +32,8 @@ from custom_components.anker_eufy_integration.const import (
     STANDALONE_THUMBNAIL_DELAY_SECONDS,
 )
 
+pytestmark = pytest.mark.usefixtures("short_commands")
+
 # Synthetic serials on real product prefixes: two video locks the library opens live on
 # their own (no video lock model lacks a standalone live open; the no-live-stream test grades
 # the first one's stream UNKNOWN itself).

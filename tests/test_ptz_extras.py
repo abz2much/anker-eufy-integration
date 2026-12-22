@@ -30,6 +30,8 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant.common import MockConfigEntry
 
+pytestmark = pytest.mark.usefixtures("short_commands")
+
 _DOMAIN: Final = "anker_eufy_integration"
 _S340_SN: Final = "T8170P0000000002"
 _S340_CHANNEL: Final = 2

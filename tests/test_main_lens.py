@@ -38,6 +38,8 @@ from custom_components.anker_eufy_integration.const import (
     LiveViewFormat,
 )
 
+pytestmark = pytest.mark.usefixtures("short_commands")
+
 _DOORBELL_SN: Final = "T8214P0000000001"
 _PLATFORM: Final = "anker_eufy_integration"
 # A stand-in for ffmpeg that copies stdin to stdout and ignores its arguments.

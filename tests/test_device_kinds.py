@@ -56,6 +56,8 @@ from custom_components.anker_eufy_integration.const import (
 )
 from custom_components.anker_eufy_integration.snapshots import SnapshotManager
 
+pytestmark = pytest.mark.usefixtures("short_commands")
+
 # Synthetic serials on real product prefixes of the library's model list.
 KEYPAD_SN: Final = "T8960P0000000001"
 LOCK_SN: Final = "T8510P0000000001"

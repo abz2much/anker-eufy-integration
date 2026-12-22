@@ -91,6 +91,8 @@ from custom_components.anker_eufy_integration.settings import (
     setting_specs,
 )
 
+pytestmark = pytest.mark.usefixtures("short_commands")
+
 _HOUSE: Final = "house-1"
 _GROUP: Final = "group-1"
 _CAMERA_ACTION_AWAY: Final = "camera_action_away"

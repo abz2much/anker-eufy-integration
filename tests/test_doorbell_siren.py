@@ -32,6 +32,8 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 
+pytestmark = pytest.mark.usefixtures("short_commands")
+
 _DOORBELL_SN: Final = "T8214P0000000001"
 _DOORBELL_CHANNEL: Final = 1
 _SET_DEVS_TONE_FILE: Final = 1202
