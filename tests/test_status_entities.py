@@ -677,7 +677,7 @@ async def test_an_enabled_status_row_whose_setting_is_diagnostic_now_is_forgotte
     station = entry.runtime_data.coordinators[SYNTHETIC.station_sn].station
     assert station.has_setting(key) is True
     setting = next(s for s in station.settings_for() if s.key == key)
-    assert setting.readable
+    assert setting.readable is (key != "arming_get_alarm_home_mode")
     assert setting.role is SettingRole.DIAGNOSTIC
     assert registry.async_get(stale.entity_id) is None
     assert registry.async_get_entity_id(
