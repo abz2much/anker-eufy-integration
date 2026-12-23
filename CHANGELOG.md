@@ -5,6 +5,14 @@ All notable changes to this project. The project follows
 release may change entities, options or actions. From 0.1.0 on, release-please writes the
 entries from the conventional commits.
 
+## [0.8.32](https://github.com/abz2much/anker-eufy-integration/compare/v0.8.31...v0.8.32) (2026-12-23)
+
+
+### Bug Fixes
+
+* finish the live view converter's clean-up when the handler is cancelled ([#90](https://github.com/abz2much/anker-eufy-integration/issues/90)) ([6c0eb57](https://github.com/abz2much/anker-eufy-integration/commit/6c0eb578b95d0e06f0676dd76e9d6ff7d86b9f00))
+* require anker-eufy-security 0.2.13 ([#88](https://github.com/abz2much/anker-eufy-integration/issues/88)) ([b393e7d](https://github.com/abz2much/anker-eufy-integration/commit/b393e7dfeb63171a4153353b10cc30492e2ea342))
+
 ## [0.8.31](https://github.com/abz2much/anker-eufy-integration/compare/v0.8.30...v0.8.31) (2026-12-22)
 
 
