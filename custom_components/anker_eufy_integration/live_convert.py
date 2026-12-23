@@ -235,29 +235,51 @@ async def convert(
         while chunk := await process.stdout.read(_READ_SIZE):
             yield chunk
     finally:
-        # The feeder leaves the stream's subscription before its owner closes it.
-        feeder.cancel()
-        await asyncio.wait({feeder})
-        if process.returncode is None:
-            with contextlib.suppress(ProcessLookupError):
-                process.kill()
-        # Read the output left in the pipe first: asyncio reports the exit only once the
-        # pipe has closed, and a full pipe that is not read never closes. The child is
-        # gone, so the read ends at its end of the pipe.
-        with contextlib.suppress(OSError):
-            await process.stdout.read()
-        await process.wait()
-        await asyncio.wait({errors})
-        if not feeder.cancelled() and (failure := feeder.exception()) is not None:
-            _LOGGER.debug("Live view conversion input ended: %s", type(failure).__name__)
-        # Judged by the exit status: a child that ended by itself before the kill
-        # landed keeps its own status; only our kill reads as SIGKILL.
-        if process.returncode not in (0, -signal.SIGKILL):
-            _LOGGER.warning(
-                "Live view conversion stopped (ffmpeg exit %s): %s",
-                process.returncode,
-                " | ".join(tail) or "no message",
-            )
+        # aiohttp cancels the handler when the viewer disconnects, which can land during
+        # this clean-up (after a failed write or a stream end). The clean-up still runs
+        # to the end, so ffmpeg is never left running; the cancel is passed on after it.
+        stopping = asyncio.create_task(_stop(process, feeder, errors, tail))
+        cancel: asyncio.CancelledError | None = None
+        while not stopping.done():
+            try:
+                await asyncio.shield(stopping)
+            except asyncio.CancelledError as exc:
+                cancel = exc
+        if cancel is not None:
+            raise cancel
+
+
+async def _stop(
+    process: asyncio.subprocess.Process,
+    feeder: asyncio.Task[None],
+    errors: asyncio.Task[None],
+    tail: deque[str],
+) -> None:
+    """End the conversion: stop the feeder, kill ffmpeg, and wait for both pipes."""
+    assert process.stdout is not None
+    # The feeder leaves the stream's subscription before its owner closes it.
+    feeder.cancel()
+    await asyncio.wait({feeder})
+    if process.returncode is None:
+        with contextlib.suppress(ProcessLookupError):
+            process.kill()
+    # Read the output left in the pipe first: asyncio reports the exit only once the
+    # pipe has closed, and a full pipe that is not read never closes. The child is
+    # gone, so the read ends at its end of the pipe.
+    with contextlib.suppress(OSError):
+        await process.stdout.read()
+    await process.wait()
+    await asyncio.wait({errors})
+    if not feeder.cancelled() and (failure := feeder.exception()) is not None:
+        _LOGGER.debug("Live view conversion input ended: %s", type(failure).__name__)
+    # Judged by the exit status: a child that ended by itself before the kill
+    # landed keeps its own status; only our kill reads as SIGKILL.
+    if process.returncode not in (0, -signal.SIGKILL):
+        _LOGGER.warning(
+            "Live view conversion stopped (ffmpeg exit %s): %s",
+            process.returncode,
+            " | ".join(tail) or "no message",
+        )
 
 
 async def _drain(stderr: asyncio.StreamReader, tail: deque[str]) -> None:

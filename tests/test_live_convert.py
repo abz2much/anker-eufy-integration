@@ -148,6 +148,33 @@ async def test_a_viewer_leaving_kills_a_converter_that_would_run_on(
     assert started[0].stdout.at_eof(), "the output pipe is left open"
 
 
+async def test_a_cancel_during_the_clean_up_still_ends_the_converter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # aiohttp cancels the handler when the viewer disconnects, which can land while the
+    # converter is already cleaning up after a failed write or a stream end.
+    started: list[asyncio.subprocess.Process] = []
+    real = asyncio.create_subprocess_exec
+
+    async def spy(*args: object, **kwargs: object) -> asyncio.subprocess.Process:
+        process = await real(*args, **kwargs)  # type: ignore[arg-type]
+        started.append(process)
+        return process
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", spy)
+    converted = live_convert.convert(_FLOOD, b"first", _chunks())
+    assert await anext(converted)
+    closing = asyncio.create_task(converted.aclose())
+    await asyncio.sleep(0)  # the clean-up has started
+    closing.cancel()
+    async with asyncio.timeout(5):
+        await asyncio.wait({closing})
+    assert closing.cancelled(), "the cancel is passed on"
+    assert started[0].returncode is not None, "the converter is left running"
+    assert started[0].stdout is not None
+    assert started[0].stdout.at_eof(), "the output pipe is left open"
+
+
 class _PipeBoundProcess:
     """A converter process as asyncio runs one on Linux: killed, it reports its exit
     only once its output pipe has been read to the end (the pipe must close first)."""
