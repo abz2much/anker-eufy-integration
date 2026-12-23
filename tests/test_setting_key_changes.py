@@ -7,12 +7,14 @@ renamed key's row moves to the new unique id before the stale-row cleanup runs.
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 from collections.abc import AsyncIterator, Callable
 from typing import Any, Final
 
 import pytest
 from anker_eufy_security import EufySecurity, Station
+from anker_eufy_security.devices.model_settings import Setting
 from anker_eufy_security.testing import SYNTHETIC, FakeCloud, FakeStation, camera_device
 from conftest import add_entry, setup_entry
 from homeassistant.const import EntityCategory, Platform
@@ -30,6 +32,7 @@ T8213_SN: Final = "T8213P0000000001"
 T8214_SN: Final = "T8214P0000000001"
 T8203_SN: Final = "T8203P0000000001"
 T8215_SN: Final = "T8215P0000000001"
+T8200_SN: Final = "T8200P0000000001"
 _PAIRED: Final = (
     (T8210_SN, 1, "T8210"),
     (T8214C_SN, 2, "T8214C"),
@@ -37,6 +40,7 @@ _PAIRED: Final = (
     (T8214_SN, 4, "T8214"),
     (T8203_SN, 5, "T8203"),
     (T8215_SN, 6, "T8215"),
+    (T8200_SN, 7, "T8200"),
 )
 _OLD_PACKAGES: Final = "device_packages_live_check_swich"
 _NEW_PACKAGES: Final = "device_packages_live_check_switch"
@@ -185,6 +189,42 @@ async def test_a_renamed_key_keeps_its_row_and_entity_id(
     for old in rows.values():
         assert sum(old.entity_id in line for line in lines) == 1, old.entity_id
     assert not [line for line in lines if T8213_SN in line or T8214C_SN in line]
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_the_status_led_keeps_its_row_where_eufy_renamed_it(
+    hass: HomeAssistant,
+    fake_station: FakeStation,
+    built_clients: list[EufySecurity],
+    fake_cloud: FakeCloud,
+    seed_warm_cache: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The T8200's status LED switch moves to ``led_at_night_on_off`` with its row; the
+    T8210, which still lists ``led_on_off``, keeps its key. The library has no model with
+    the new key yet, so the T8200's setting is given it here."""
+    listed = Station.settings_for
+
+    def renamed(station: Station, device_sn: str | None = None) -> tuple[Setting, ...]:
+        settings = listed(station, device_sn)
+        if device_sn != T8200_SN:
+            return settings
+        return tuple(
+            dataclasses.replace(s, key="led_at_night_on_off") if s.key == "led_on_off" else s
+            for s in settings
+        )
+
+    monkeypatch.setattr(Station, "settings_for", renamed)
+    entry, registry = await _set_up(hass, fake_cloud, fake_station, seed_warm_cache)
+    moved = _row(registry, entry, Platform.SWITCH, f"{T8200_SN}_led_on_off", "porch_led")
+    kept = _row(registry, entry, Platform.SWITCH, f"{T8210_SN}_led_on_off", "garden_led")
+
+    assert await setup_entry(hass, entry)
+
+    for row, unique_id in ((moved, f"{T8200_SN}_led_at_night_on_off"), (kept, kept.unique_id)):
+        now = registry.async_get(row.entity_id)
+        assert now is not None, row.entity_id
+        assert (now.id, now.unique_id) == (row.id, unique_id)
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
