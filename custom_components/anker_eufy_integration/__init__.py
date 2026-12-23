@@ -968,6 +968,7 @@ def _async_take_place(
 _RENAMED_SETTING_KEYS: Final[tuple[tuple[str, str, frozenset[str] | None], ...]] = (
     ("device_packages_live_check_swich", "device_packages_live_check_switch", None),
     ("view_mode", "watch_view_mode", frozenset({"T8213"})),
+    ("led_on_off", "led_at_night_on_off", None),
 )
 
 
