@@ -26,5 +26,5 @@
   "requirements": [
     "anker-eufy-security==0.2.13"
   ],
-  "version": "0.8.31"
+  "version": "0.8.32"
 }
