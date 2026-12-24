@@ -5,6 +5,14 @@ All notable changes to this project. The project follows
 release may change entities, options or actions. From 0.1.0 on, release-please writes the
 entries from the conventional commits.
 
+## [0.8.33](https://github.com/abz2much/anker-eufy-integration/compare/v0.8.32...v0.8.33) (2026-12-23)
+
+
+### Bug Fixes
+
+* keep the status LED switch where eufy renamed its setting ([#91](https://github.com/abz2much/anker-eufy-integration/issues/91)) ([89758cc](https://github.com/abz2much/anker-eufy-integration/commit/89758cc6af5ed4b0ad588a3a97db3e22dbf7fa3a))
+* require anker-eufy-security 0.2.14 ([#93](https://github.com/abz2much/anker-eufy-integration/issues/93)) ([6b71f16](https://github.com/abz2much/anker-eufy-integration/commit/6b71f164ff4452725b788a0f5e278f575213f30c))
+
 ## [0.8.32](https://github.com/abz2much/anker-eufy-integration/compare/v0.8.31...v0.8.32) (2026-12-23)
 
 
