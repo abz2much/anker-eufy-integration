@@ -5,6 +5,21 @@ All notable changes to this project. The project follows
 release may change entities, options or actions. From 0.1.0 on, release-please writes the
 entries from the conventional commits.
 
+## [0.8.34](https://github.com/abz2much/anker-eufy-integration/compare/v0.8.33...v0.8.34) (2026-12-26)
+
+
+### Features
+
+* **options:** a fixed IPv4 address for each station ([#99](https://github.com/abz2much/anker-eufy-integration/issues/99)) ([3753fb0](https://github.com/abz2much/anker-eufy-integration/commit/3753fb0312ed4188f1c37bdd3f7eeef808fb6253))
+
+
+### Bug Fixes
+
+* **cover:** the garage door's own state decides an open or close, and a failed read fails the action ([#98](https://github.com/abz2much/anker-eufy-integration/issues/98)) ([88cef98](https://github.com/abz2much/anker-eufy-integration/commit/88cef98f90c2303d44434be5f4ce6d8997387449))
+* **recordings:** copy every HomeBase recording after an outage, past midnight or across time zones ([#97](https://github.com/abz2much/anker-eufy-integration/issues/97)) ([36e0c10](https://github.com/abz2much/anker-eufy-integration/commit/36e0c10434668f041e2c21a258d36cc012509957))
+* require anker-eufy-security 0.2.15 ([#94](https://github.com/abz2much/anker-eufy-integration/issues/94)) ([7be42d8](https://github.com/abz2much/anker-eufy-integration/commit/7be42d83f2379a4fe51eddbdff8ea1a58f03190c))
+* set up when a moved lamp switch names a deleted area or label ([#95](https://github.com/abz2much/anker-eufy-integration/issues/95)) ([8aba01a](https://github.com/abz2much/anker-eufy-integration/commit/8aba01a39467dcd790ec34c8c4c93a839da3380e))
+
 ## [0.8.33](https://github.com/abz2much/anker-eufy-integration/compare/v0.8.32...v0.8.33) (2026-12-23)
 
 
