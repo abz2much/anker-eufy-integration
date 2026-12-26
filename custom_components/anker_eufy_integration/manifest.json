@@ -24,7 +24,7 @@
     "firebase_messaging"
   ],
   "requirements": [
-    "anker-eufy-security==0.2.14"
+    "anker-eufy-security==0.2.15"
   ],
   "version": "0.8.33"
 }
