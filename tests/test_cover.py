@@ -29,7 +29,7 @@ from homeassistant.components.lock import DOMAIN as LOCK_DOMAIN
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import ATTR_DEVICE_CLASS, ATTR_ENTITY_ID, ATTR_SUPPORTED_FEATURES
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 
 from custom_components.anker_eufy_integration import cover as cover_module
@@ -37,6 +37,7 @@ from custom_components.anker_eufy_integration.const import (
     DOMAIN,
     EXC_GARAGE_DOOR_MOVING,
     EXC_GARAGE_DOOR_POSITION_UNKNOWN,
+    EXC_GARAGE_DOOR_READ_FAILED,
     EXC_GARAGE_OTHER_DOOR_MOVING,
     GARAGE_DOOR_KEY,
 )
@@ -314,6 +315,101 @@ async def test_close_shows_closing_then_the_reported_state(
     assert _warnings(caplog) == []
 
 
+# (state shown, state the camera reads, door commands sent, states written)
+_READ_CASES: Final[tuple[tuple[int, int, list[int], list[CoverState]], ...]] = (
+    (DOOR1_CLOSED, DOOR1_OPEN, [0], [CoverState.OPEN, CoverState.CLOSING, CoverState.CLOSED]),
+    (DOOR1_OPEN, DOOR1_CLOSED, [], [CoverState.CLOSED]),
+)
+
+
+@pytest.mark.parametrize(
+    ("door_params", "read", "sent", "written"),
+    [
+        (_block(state=shown, motors=DOOR1_BOUND, sensors=DOOR1_BOUND), read, sent, written)
+        for shown, read, sent, written in _READ_CASES
+    ],
+    ids=["shown-closed-reads-open", "shown-open-reads-closed"],
+)
+async def test_a_close_goes_by_the_state_the_camera_reads_first(
+    hass: HomeAssistant,
+    fake_station: FakeStation,
+    seed_warm_cache: Callable[..., None],
+    caplog: pytest.LogCaptureFixture,
+    read: int,
+    sent: list[int],
+    written: list[CoverState],
+) -> None:
+    """The door changed with no report (a lost notify): close reads the camera first, so
+    a door that is open gets the close and one already closed gets nothing."""
+    fake_station.garage_report_delay = 0.3
+    await set_up_warm(hass, seed_warm_cache)
+    entity_id = _door_id(hass)
+    fake_station.params[GARAGE_TYPE][STATE_PARAM] = str(read)
+    states = record_states(hass, entity_id)
+
+    await _call(hass, "close_cover", entity_id)
+    await wait_until(lambda: state_of(hass, entity_id) == CoverState.CLOSED)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert [c["data"]["type"] for c in _door_commands(fake_station)] == sent
+    assert states == written
+    assert _warnings(caplog) == []
+
+
+async def test_a_read_the_camera_does_not_answer_sends_nothing(
+    hass: HomeAssistant,
+    fake_station: FakeStation,
+    seed_warm_cache: Callable[..., None],
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No answer to the state read before the open (the library's ``DoorStateReadError``): no
+    command is sent, the service call raises a translated error saying so, and the door shows
+    its last reported state."""
+    monkeypatch.setattr(garage_module, "PARAM_QUERY_TIMEOUT", 0.3)
+    await set_up_warm(hass, seed_warm_cache)
+    entity_id = _door_id(hass)
+    fake_station.answer_params = False
+    states = record_states(hass, entity_id)
+
+    with pytest.raises(HomeAssistantError) as raised:
+        await _call(hass, "open_cover", entity_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert raised.value.translation_key == EXC_GARAGE_DOOR_READ_FAILED
+    assert _door_commands(fake_station) == []
+    assert states == []
+    assert state_of(hass, entity_id) == CoverState.CLOSED
+    assert _warnings(caplog) == []
+    assert GARAGE_SN not in caplog.text
+
+
+async def test_a_door_that_reads_unknown_sends_nothing_and_says_so(
+    hass: HomeAssistant,
+    fake_station: FakeStation,
+    seed_warm_cache: Callable[..., None],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Shown closed, read unknown: the door shows unknown, no command is sent, and one
+    warning gives the translated reason."""
+    await set_up_warm(hass, seed_warm_cache)
+    entity_id = _door_id(hass)
+    fake_station.params[GARAGE_TYPE][STATE_PARAM] = str(DOOR1_UNKNOWN)
+
+    await _call(hass, "open_cover", entity_id)
+    await wait_until(lambda: len(_warnings(caplog)) == 1)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert _door_commands(fake_station) == []
+    assert state_of(hass, entity_id) == "unknown"
+    assert [r.getMessage() for r in _warnings(caplog)] == [
+        (
+            f"{entity_id}: the open command was not sent: The garage door's position is"
+            " unknown. Use the eufy app to move it"
+        )
+    ]
+
+
 async def _hold_open(hass: HomeAssistant, fake_station: FakeStation, entity_id: str) -> None:
     """Open ``entity_id`` against a camera that only takes the command: it waits."""
     fake_station.garage_moves = False
@@ -462,6 +558,25 @@ async def test_a_door_of_unknown_position_refuses_and_sends_nothing(
     assert _warnings(caplog) == []
 
 
+async def test_the_call_returns_once_the_camera_takes_the_command(
+    hass: HomeAssistant,
+    fake_station: FakeStation,
+    seed_warm_cache: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The service call waits for the read and the send, not for the door's report."""
+    monkeypatch.setattr(garage_module, "GARAGE_CONFIRM_TIMEOUT", 60.0)
+    fake_station.garage_moves = False
+    await set_up_warm(hass, seed_warm_cache)
+    entity_id = _door_id(hass)
+
+    async with asyncio.timeout(10):
+        await _call(hass, "open_cover", entity_id)
+
+    assert state_of(hass, entity_id) == CoverState.OPENING
+    assert len(_door_commands(fake_station)) == 1
+
+
 async def test_a_command_without_a_report_times_out_to_the_reported_state(
     hass: HomeAssistant,
     fake_station: FakeStation,
@@ -469,7 +584,8 @@ async def test_a_command_without_a_report_times_out_to_the_reported_state(
     caplog: pytest.LogCaptureFixture,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """No report within the library's wait: one warning, and the door shows closed again."""
+    """No report within the library's wait: one warning naming the two causes after the
+    send, not the state read, and the door shows closed again."""
     monkeypatch.setattr(garage_module, "GARAGE_CONFIRM_TIMEOUT", 0.3)
     fake_station.garage_moves = False
     await set_up_warm(hass, seed_warm_cache)
@@ -482,7 +598,11 @@ async def test_a_command_without_a_report_times_out_to_the_reported_state(
 
     assert states == [CoverState.OPENING, CoverState.CLOSED]
     assert len(_warnings(caplog)) == 1
-    assert "reported no new position" in _warnings(caplog)[0].getMessage()
+    message = _warnings(caplog)[0].getMessage()
+    assert (
+        "the camera did not answer the command, or the door reported no new position after it"
+    ) in message
+    assert "state read" not in message
     assert GARAGE_SN not in caplog.text
 
 

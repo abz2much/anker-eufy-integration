@@ -639,6 +639,9 @@
     "garage_door_moving": {
       "message": "The garage door is still moving. Try again when it has stopped."
     },
+    "garage_door_read_failed": {
+      "message": "The camera did not say where the garage door is, so nothing was sent. Try again."
+    },
     "garage_other_door_moving": {
       "message": "The other garage door on this camera is still moving. Try again when it has stopped."
     },

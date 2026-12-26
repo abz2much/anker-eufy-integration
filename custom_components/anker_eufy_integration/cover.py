@@ -10,13 +10,16 @@ The state is the library's door state, followed on the door's ``GarageDoorChange
 nothing is polled for it. Open and close start the library's door command as a
 background task of the entry and return at once: the door shows opening or closing from
 the library's events until the door's next report. The camera takes one door command at
-a time: while one waits, the same command of the same door does nothing, and any other
-command of either door is refused before anything is sent; only an unload ends the wait.
-A command that ends without the asked state (the door reported another state, no report
-came, or the camera refused it) logs one warning, and the door shows the state it
-reports. A door whose position is unknown refuses open and close before anything is
-sent: the eufy app's "operate" command, which runs the motor whichever way, is not
-offered.
+a time: while one runs (its read or its wait for the report), the same command of the
+same door does nothing, and any other command of either door is refused before anything
+is sent; only an unload ends the wait. The library reads the door's state from the
+camera before each command, so the door's own state decides: a door that reads the
+asked state gets no command. A command that ends without the asked state (the door
+reported another state, the read, the camera's answer to the command or the report did
+not come, the camera refused it, or the read found the position unknown) logs one
+warning, and the door shows the state it reports. A door shown with an unknown position
+refuses open and close before anything is sent: the eufy app's "operate" command, which
+runs the motor whichever way, is not offered.
 
 A door's name is fixed when it is added: a door bound while the camera's other door is
 the only one keeps "Garage door" until the entry reloads (the model data gives no door
@@ -40,9 +43,12 @@ from anker_eufy_security import (
     CommandRejectedError,
     DeviceTimeoutError,
     DoorNotMovedError,
+    DoorStateReadError,
+    DoorStateUnknownError,
     EufySecurityError,
     GarageDoor,
     GarageDoorChanged,
+    GarageDoorSource,
     GarageDoorState,
     Station,
     UnsupportedConnInitError,
@@ -53,6 +59,7 @@ from . import detections, errors
 from .const import GARAGE_DOOR_KEY, GARAGE_DOOR_LETTERED_KEY
 from .coordinator import StationCoordinator
 from .entity import EufyDeviceEntity, EufyPushAvailability
+from .garage_wait import async_wait_taken
 
 if TYPE_CHECKING:
     from .runtime import EufyConfigEntry
@@ -162,6 +169,8 @@ class EufyGarageDoor(EufyPushAvailability, EufyDeviceEntity, CoverEntity):
             self._attr_translation_key = GARAGE_DOOR_KEY
         # Shared by the camera's doors.
         self._slot = slot
+        # Set once the camera takes this door's command, while a service call waits for it.
+        self._taken: asyncio.Event | None = None
 
     @property
     def _door(self) -> GarageDoor | None:
@@ -222,8 +231,10 @@ class EufyGarageDoor(EufyPushAvailability, EufyDeviceEntity, CoverEntity):
 
     @callback
     def _async_on_door_changed(self, event: GarageDoorChanged) -> None:
-        """Show the change; ``Station.garage_doors`` already holds it."""
-        del event
+        """Show the change; ``Station.garage_doors`` already holds it. A COMMAND change
+        means the camera took the command a service call waits for."""
+        if self._taken is not None and event.source is GarageDoorSource.COMMAND:
+            self._taken.set()
         self.async_write_ha_state()
 
     @override
@@ -243,7 +254,9 @@ class EufyGarageDoor(EufyPushAvailability, EufyDeviceEntity, CoverEntity):
     ) -> None:
         """Start this command unless one waits on the camera: the same one is kept, any
         other refused; a door of unknown position is refused. Nothing awaits between the
-        check and the start, so two calls at once cannot both start."""
+        check and the start, so two calls at once cannot both start.
+
+        The call then waits as ``garage_wait`` says."""
         slot = self._slot
         if slot.task is not None and not slot.task.done():
             if slot.door != self.door:
@@ -254,11 +267,16 @@ class EufyGarageDoor(EufyPushAvailability, EufyDeviceEntity, CoverEntity):
         if self._state is GarageDoorState.UNKNOWN:
             raise errors.garage_door_position_unknown()
         slot.door, slot.action = self.door, action
-        slot.task = self.coordinator.config_entry.async_create_background_task(
+        self._taken = taken = asyncio.Event()
+        slot.task = task = self.coordinator.config_entry.async_create_background_task(
             self.hass,
             self._async_run(move, action),
             f"{GARAGE_DOOR_KEY} {action}",
         )
+        try:
+            await async_wait_taken(task, taken)
+        finally:
+            self._taken = None
 
     async def _async_run(
         self, move: Callable[[str, int], Coroutine[Any, Any, GarageDoorState]], action: str
@@ -273,10 +291,18 @@ class EufyGarageDoor(EufyPushAvailability, EufyDeviceEntity, CoverEntity):
                 action,
                 err.state,
             )
+        except DoorStateReadError as err:
+            # A DeviceTimeoutError (no answer, station unreachable or link lost during the
+            # read): caught first, as only this one says nothing was sent. Raised to the
+            # service call, which waits for the read.
+            raise errors.garage_door_read_failed() from err
         except DeviceTimeoutError:
+            # After the send: the camera did not acknowledge the command, or the door
+            # sent no report after it; the type does not tell the two apart.
             _LOGGER.warning(
-                "%s: the door reported no new position after the %s command; it shows its "
-                "last reported position",
+                "%s: no answer in time for the %s command: the camera did not answer the "
+                "command, or the door reported no new position after it; it shows its last "
+                "reported position",
                 self.entity_id,
                 action,
             )
@@ -288,6 +314,14 @@ class EufyGarageDoor(EufyPushAvailability, EufyDeviceEntity, CoverEntity):
                 self.entity_id,
                 action,
                 errors.station_connection_unsupported(self.coordinator),
+            )
+        except DoorStateUnknownError:
+            # The state read before the command found the position unknown.
+            _LOGGER.warning(
+                "%s: the %s command was not sent: %s",
+                self.entity_id,
+                action,
+                errors.garage_door_position_unknown(),
             )
         except EufySecurityError as err:
             _LOGGER.warning(

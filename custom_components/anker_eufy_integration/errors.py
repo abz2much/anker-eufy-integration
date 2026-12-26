@@ -115,6 +115,7 @@ from .const import (
     EXC_DEVICE_LIST_REFRESH_FAILED,
     EXC_GARAGE_DOOR_MOVING,
     EXC_GARAGE_DOOR_POSITION_UNKNOWN,
+    EXC_GARAGE_DOOR_READ_FAILED,
     EXC_GARAGE_OTHER_DOOR_MOVING,
     EXC_GUARD_MODE_COMMAND_UNSUPPORTED,
     EXC_GUARD_MODE_NOT_APPLIED,
@@ -629,6 +630,15 @@ def garage_door_position_unknown() -> ServiceValidationError:
     be told apart, so nothing was sent."""
     return ServiceValidationError(
         translation_domain=DOMAIN, translation_key=EXC_GARAGE_DOOR_POSITION_UNKNOWN
+    )
+
+
+def garage_door_read_failed() -> HomeAssistantError:
+    """An open or close of a garage door whose state the camera did not give before the
+    command (no answer, not reachable or the link lost during the read); nothing was
+    sent."""
+    return HomeAssistantError(
+        translation_domain=DOMAIN, translation_key=EXC_GARAGE_DOOR_READ_FAILED
     )
 
 
