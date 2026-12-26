@@ -48,6 +48,7 @@ from anker_eufy_security import (
     EufySecurityError,
     GarageDoor,
     GarageDoorChanged,
+    GarageDoorSource,
     GarageDoorState,
     Station,
     UnsupportedConnInitError,
@@ -58,6 +59,7 @@ from . import detections, errors
 from .const import GARAGE_DOOR_KEY, GARAGE_DOOR_LETTERED_KEY
 from .coordinator import StationCoordinator
 from .entity import EufyDeviceEntity, EufyPushAvailability
+from .garage_wait import async_wait_taken
 
 if TYPE_CHECKING:
     from .runtime import EufyConfigEntry
@@ -167,6 +169,8 @@ class EufyGarageDoor(EufyPushAvailability, EufyDeviceEntity, CoverEntity):
             self._attr_translation_key = GARAGE_DOOR_KEY
         # Shared by the camera's doors.
         self._slot = slot
+        # Set once the camera takes this door's command, while a service call waits for it.
+        self._taken: asyncio.Event | None = None
 
     @property
     def _door(self) -> GarageDoor | None:
@@ -227,8 +231,10 @@ class EufyGarageDoor(EufyPushAvailability, EufyDeviceEntity, CoverEntity):
 
     @callback
     def _async_on_door_changed(self, event: GarageDoorChanged) -> None:
-        """Show the change; ``Station.garage_doors`` already holds it."""
-        del event
+        """Show the change; ``Station.garage_doors`` already holds it. A COMMAND change
+        means the camera took the command a service call waits for."""
+        if self._taken is not None and event.source is GarageDoorSource.COMMAND:
+            self._taken.set()
         self.async_write_ha_state()
 
     @override
@@ -248,7 +254,9 @@ class EufyGarageDoor(EufyPushAvailability, EufyDeviceEntity, CoverEntity):
     ) -> None:
         """Start this command unless one waits on the camera: the same one is kept, any
         other refused; a door of unknown position is refused. Nothing awaits between the
-        check and the start, so two calls at once cannot both start."""
+        check and the start, so two calls at once cannot both start.
+
+        The call then waits as ``garage_wait`` says."""
         slot = self._slot
         if slot.task is not None and not slot.task.done():
             if slot.door != self.door:
@@ -259,11 +267,16 @@ class EufyGarageDoor(EufyPushAvailability, EufyDeviceEntity, CoverEntity):
         if self._state is GarageDoorState.UNKNOWN:
             raise errors.garage_door_position_unknown()
         slot.door, slot.action = self.door, action
-        slot.task = self.coordinator.config_entry.async_create_background_task(
+        self._taken = taken = asyncio.Event()
+        slot.task = task = self.coordinator.config_entry.async_create_background_task(
             self.hass,
             self._async_run(move, action),
             f"{GARAGE_DOOR_KEY} {action}",
         )
+        try:
+            await async_wait_taken(task, taken)
+        finally:
+            self._taken = None
 
     async def _async_run(
         self, move: Callable[[str, int], Coroutine[Any, Any, GarageDoorState]], action: str
@@ -278,16 +291,11 @@ class EufyGarageDoor(EufyPushAvailability, EufyDeviceEntity, CoverEntity):
                 action,
                 err.state,
             )
-        except DoorStateReadError:
+        except DoorStateReadError as err:
             # A DeviceTimeoutError (no answer, station unreachable or link lost during the
-            # read): caught first, as only this one says nothing was sent.
-            _LOGGER.warning(
-                "%s: the door's state read before the %s command got no answer or the camera "
-                "could not be reached, so no command was sent; it shows its last reported "
-                "position",
-                self.entity_id,
-                action,
-            )
+            # read): caught first, as only this one says nothing was sent. Raised to the
+            # service call, which waits for the read.
+            raise errors.garage_door_read_failed() from err
         except DeviceTimeoutError:
             # After the send: the camera did not acknowledge the command, or the door
             # sent no report after it; the type does not tell the two apart.

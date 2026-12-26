@@ -444,6 +444,7 @@ EXC_GARAGE_DOOR_POSITION_UNKNOWN: Final = "garage_door_position_unknown"
 # An open or close of a garage door while another command of that door, or of the other
 # door on its camera, waits for its report; nothing was sent.
 EXC_GARAGE_DOOR_MOVING: Final = "garage_door_moving"
+EXC_GARAGE_DOOR_READ_FAILED: Final = "garage_door_read_failed"
 EXC_GARAGE_OTHER_DOOR_MOVING: Final = "garage_other_door_moving"
 
 # Repair issue translation keys (the top-level "issues" key of strings.json). Each
