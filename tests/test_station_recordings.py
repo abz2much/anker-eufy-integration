@@ -62,6 +62,7 @@ from pytest_homeassistant.typing import (
     MockHAClientWebSocket,
     WebSocketGenerator,
 )
+from zones import ZONE_CELLS, ZONE_IDS, offset_text, one_zone, place_zones  # noqa: F401
 
 from custom_components.anker_eufy_integration import errors, history, recordings, station_recordings
 from custom_components.anker_eufy_integration.const import (
@@ -70,6 +71,9 @@ from custom_components.anker_eufy_integration.const import (
     DOMAIN,
     RECORDING_SYNC_FIRST_DELAY_SECONDS,
 )
+
+# Home Assistant's zone and the host's are one unless a test sets them apart.
+pytestmark = pytest.mark.usefixtures("one_zone")
 
 CAMERA_NAME: Final = "Front"
 # A history row's record id: its day (YYYYMMDD) times 100000 plus a sequence.
@@ -376,6 +380,48 @@ async def test_a_listing_is_reused_for_a_minute_and_identical_calls_share_one(
     await _unload(hass, entry)
 
 
+@pytest.mark.parametrize("fields", [{}, {"limit": 5}], ids=["window", "page"])
+async def test_a_zone_change_within_the_cache_lifetime_lists_again(
+    hass: HomeAssistant,
+    hass_ws_client: WebSocketGenerator,
+    fake_station: FakeStation,
+    built_clients: list[EufySecurity],
+    seed_warm_cache: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+    fields: dict[str, int],
+) -> None:
+    """A listing counted in one zone is not reused once Home Assistant's zone changed:
+    the next call lists again in the new zone; back in the first zone the listing
+    still cached answers."""
+    fake_station.rows = [_row(1)]
+    zones: list[Any] = []
+    for name in ("async_list_recordings", "async_list_recordings_page"):
+        real = getattr(Station, name)
+
+        async def call(self: Station, *args: Any, _real: Any = real, **kwargs: Any) -> Any:
+            zones.append(kwargs.get("zone"))
+            return await _real(self, *args, **kwargs)
+
+        monkeypatch.setattr(Station, name, call)
+    entry = await _set_up(hass, seed_warm_cache)
+    clock = [1000.0]
+    monkeypatch.setattr(station_recordings, "_clock", lambda: clock[0])
+    client = await hass_ws_client(hass)
+    entity_id = _camera(hass)
+    first = dt_util.get_default_time_zone()
+
+    await _list(client, entity_id, **fields)
+    await hass.config.async_set_time_zone("Etc/GMT-5")
+    clock[0] += 1
+    await _list(client, entity_id, **fields)
+    await hass.config.async_set_time_zone(str(first))
+    await _list(client, entity_id, **fields)
+
+    assert zones == [first, dt_util.get_time_zone("Etc/GMT-5")]
+    assert _manager(entry).stats.list_queries == 2
+    await _unload(hass, entry)
+
+
 async def test_a_page_asks_only_the_days_it_needs_and_names_where_the_next_starts(
     hass: HomeAssistant,
     hass_ws_client: WebSocketGenerator,
@@ -560,20 +606,134 @@ async def test_a_day_outside_the_listing_bounds(
     built_clients: list[EufySecurity],
     seed_warm_cache: Callable[..., None],
 ) -> None:
-    """A day older than ``MAX_LIST_DAYS`` lists nothing and asks nothing; a later day
-    than today lists today."""
+    """A day ``MAX_LIST_DAYS`` back from Home Assistant's today lists nothing and asks
+    nothing (zones apart: ``test_the_listing_bounds_count_home_assistants_days``; a later
+    day than today: ``test_today_is_home_assistants_day_across_both_midnights``)."""
     fake_station.rows = [*_day_rows(0, 2), *_day_rows(1, 2)]
     entry = await _set_up(hass, seed_warm_cache)
     client = await hass_ws_client(hass)
     entity_id = _camera(hass)
+    older = dt_util.now().date() - timedelta(days=station_recordings.MAX_LIST_DAYS)
 
-    old = await _list(client, entity_id, day=_day(station_recordings.MAX_LIST_DAYS).isoformat())
+    old = await _list(client, entity_id, day=older.isoformat())
     assert (old["recordings"], old["more"]) == ([], False)
     assert fake_station.history_queries == []
+    await _unload(hass, entry)
 
-    later = await _list(client, entity_id, day=_day(-3).isoformat())
-    assert len(later["recordings"]) == 2
-    assert set(_queried_days(fake_station)) == {_day(0)}
+
+def _station_day_rows(day: date, offset: timedelta, count: int) -> list[dict[str, Any]]:
+    """``count`` recordings of the station's ``day`` (its zone ``offset``), newest first."""
+    return [
+        {
+            "record_id": int(day.strftime("%Y%m%d")) * _DAY_FACTOR + counter,
+            "device_sn": SYNTHETIC.camera_sn,
+            "start_time": f"{day} 00:{counter:02d}:00",
+            "end_time": f"{day} 00:{counter:02d}:10",
+            "time_zone": offset_text(offset),
+            "storage_path": f"/zx/hdd_data0/Camera00/{day:%d}_{counter}.zxvideo",
+        }
+        for counter in range(count, 0, -1)
+    ]
+
+
+@pytest.mark.parametrize("pick", [0, 1], ids=["today", "tomorrow"])
+@pytest.mark.parametrize(("ha_hour", "host"), ZONE_CELLS, ids=ZONE_IDS)
+async def test_today_is_home_assistants_day_across_both_midnights(
+    hass: HomeAssistant,
+    hass_ws_client: WebSocketGenerator,
+    fake_station: FakeStation,
+    built_clients: list[EufySecurity],
+    seed_warm_cache: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+    pick: int,
+    ha_hour: int,
+    host: tuple[int, int],
+) -> None:
+    """A picked ``day`` of today or later is Home Assistant's today, whatever the host's
+    zone: the library is asked from that day in Home Assistant's zone and lists that
+    day's recordings."""
+    ha_day, _host_day, offset = await place_zones(hass, ha_hour, host)
+    rows = {day: _station_day_rows(day, offset, 2) for day in (ha_day - timedelta(days=1), ha_day)}
+    fake_station.rows = [row for day_rows in rows.values() for row in day_rows]
+    asked: list[date | None] = []
+    real = Station.async_list_recordings_page
+
+    async def page(self: Station, *args: Any, **kwargs: Any) -> Any:
+        asked.append(kwargs.get("until"))
+        return await real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Station, "async_list_recordings_page", page)
+    entry = await _set_up(hass, seed_warm_cache)
+    client = await hass_ws_client(hass)
+
+    result = await _list(client, _camera(hass), day=(ha_day + timedelta(days=pick)).isoformat())
+
+    assert asked == [ha_day]
+    assert [r["record_id"] for r in result["recordings"]] == [r["record_id"] for r in rows[ha_day]]
+    assert set(_queried_days(fake_station)) == {ha_day}
+    await _unload(hass, entry)
+
+
+@pytest.mark.parametrize("fields", [{"days": 1}, {"days": 1, "limit": 5}], ids=["window", "page"])
+@pytest.mark.parametrize(("ha_hour", "host"), ZONE_CELLS, ids=ZONE_IDS)
+async def test_a_window_without_a_day_is_home_assistants_today(
+    hass: HomeAssistant,
+    hass_ws_client: WebSocketGenerator,
+    fake_station: FakeStation,
+    built_clients: list[EufySecurity],
+    seed_warm_cache: Callable[..., None],
+    fields: dict[str, int],
+    ha_hour: int,
+    host: tuple[int, int],
+) -> None:
+    """``days`` 1 without a ``day``, as the whole window and as a page, lists Home
+    Assistant's today, whatever the host's zone."""
+    ha_day, _host_day, offset = await place_zones(hass, ha_hour, host)
+    rows = {
+        day: _station_day_rows(day, offset, 2)
+        for day in (ha_day - timedelta(days=1), ha_day, ha_day + timedelta(days=1))
+    }
+    fake_station.rows = [row for day_rows in rows.values() for row in day_rows]
+    entry = await _set_up(hass, seed_warm_cache)
+    client = await hass_ws_client(hass)
+
+    result = await _list(client, _camera(hass), **fields)
+
+    assert [r["record_id"] for r in result["recordings"]] == [r["record_id"] for r in rows[ha_day]]
+    assert set(_queried_days(fake_station)) == {ha_day}
+    await _unload(hass, entry)
+
+
+@pytest.mark.parametrize(
+    ("back", "lists"), [(29, True), (30, False), (31, False)], ids=["oldest", "older", "much_older"]
+)
+@pytest.mark.parametrize(("ha_hour", "host"), ZONE_CELLS, ids=ZONE_IDS)
+async def test_the_listing_bounds_count_home_assistants_days(
+    hass: HomeAssistant,
+    hass_ws_client: WebSocketGenerator,
+    fake_station: FakeStation,
+    built_clients: list[EufySecurity],
+    seed_warm_cache: Callable[..., None],
+    back: int,
+    lists: bool,
+    ha_hour: int,
+    host: tuple[int, int],
+) -> None:
+    """The oldest day the card offers (``MAX_LIST_DAYS - 1`` back from Home Assistant's
+    today) lists its recordings and an older one lists nothing, whatever the host's
+    zone."""
+    ha_day, _host_day, offset = await place_zones(hass, ha_hour, host)
+    day = ha_day - timedelta(days=back)
+    rows = _station_day_rows(day, offset, 2)
+    fake_station.rows = rows
+    entry = await _set_up(hass, seed_warm_cache)
+    client = await hass_ws_client(hass)
+
+    result = await _list(client, _camera(hass), day=day.isoformat())
+
+    expected = [r["record_id"] for r in rows] if lists else []
+    assert [r["record_id"] for r in result["recordings"]] == expected
+    assert set(_queried_days(fake_station)) == ({day} if lists else set())
     await _unload(hass, entry)
 
 
@@ -1603,4 +1763,41 @@ async def test_diagnostics_count_the_requests(
     assert (counts["fetch_calls"], counts["fetch_downloads"], counts["fetch_failed"]) == (1, 1, 0)
     assert str(row["record_id"]) not in str(data)
     assert ref not in str(data)
+    await _unload(hass, entry)
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [{"days": 3}, {"days": 3, "limit": 5}, {"day": "today"}],
+    ids=["window", "page", "day"],
+)
+async def test_every_listing_passes_home_assistants_zone(
+    hass: HomeAssistant,
+    hass_ws_client: WebSocketGenerator,
+    fake_station: FakeStation,
+    built_clients: list[EufySecurity],
+    seed_warm_cache: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+    fields: dict[str, Any],
+) -> None:
+    """The whole window, a page and a picked day each hand the library Home Assistant's
+    zone object, not another fixed zone that happens to share its date."""
+    zones: list[Any] = []
+    for name in ("async_list_recordings", "async_list_recordings_page"):
+        real = getattr(Station, name)
+
+        async def call(self: Station, *args: Any, _real: Any = real, **kwargs: Any) -> Any:
+            zones.append(kwargs.get("zone"))
+            return await _real(self, *args, **kwargs)
+
+        monkeypatch.setattr(Station, name, call)
+    await hass.config.async_set_time_zone("Etc/GMT-5")
+    entry = await _set_up(hass, seed_warm_cache)
+    client = await hass_ws_client(hass)
+    if fields.get("day") == "today":
+        fields = {"day": dt_util.now().date().isoformat()}
+
+    await _list(client, _camera(hass), **fields)
+
+    assert zones == [dt_util.get_default_time_zone()]
     await _unload(hass, entry)

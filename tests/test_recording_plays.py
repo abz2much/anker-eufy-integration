@@ -46,6 +46,7 @@ from pytest_homeassistant.typing import (
     WebSocketGenerator,
 )
 from recording_media import Part, audio_only, make_sections, make_ts, split_at
+from zones import one_zone  # noqa: F401
 
 from custom_components.anker_eufy_integration import (
     recording_hls,
@@ -53,6 +54,9 @@ from custom_components.anker_eufy_integration import (
     station_recordings,
 )
 from custom_components.anker_eufy_integration.const import CAMERA_KEY
+
+# Home Assistant's zone and the host's are one: the listed rows are in the host's.
+pytestmark = pytest.mark.usefixtures("one_zone")
 
 _DAY_FACTOR: Final = 100_000
 _ROW_TIME: Final = "%Y-%m-%d %H:%M:%S"
