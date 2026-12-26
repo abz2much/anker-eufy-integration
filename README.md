@@ -49,7 +49,8 @@ support in [docs/devices.md](docs/devices.md).
 
 - Home Assistant 2026.11.0 or newer, with ffmpeg. Home Assistant OS and the official
   container already include it.
-- Home Assistant on the same network as the HomeBase. Other set-ups are covered in
+- Home Assistant on the same network as the HomeBase. A HomeBase on another subnet or
+  VLAN can be given its address in the options. Other set-ups are covered in
   [docs/network.md](docs/network.md).
 - A eufy account for Home Assistant alone, shared from the owner's account. eufy allows
   one session per account, so a sign-in elsewhere with the same account ends Home

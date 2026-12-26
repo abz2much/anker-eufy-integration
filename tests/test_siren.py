@@ -53,6 +53,7 @@ from conftest import (
     add_motion_sensor,
     configure_options,
     entity_id_for,
+    open_options_form,
     record_states,
     set_up_warm,
     setup_entry,
@@ -1411,7 +1412,7 @@ async def test_the_repeat_option_saved_in_the_form_gives_the_siren_a_duration(
     plain = _features(hass, entity_id)
 
     for repeat, features in ((True, plain | SirenEntityFeature.DURATION), (False, plain)):
-        result = await hass.config_entries.options.async_init(entry.entry_id)
+        result = await open_options_form(hass, entry)
         result = await configure_options(hass, result["flow_id"], {CONF_REPEAT_ALARM_TEST: repeat})
         await hass.async_block_till_done()
         assert entry.options[CONF_REPEAT_ALARM_TEST] is repeat

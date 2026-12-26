@@ -206,7 +206,35 @@
             }
           }
         }
+      },
+      "menu": {
+        "title": "eufy Home Security options",
+        "description": "Choose what to change.",
+        "menu_options": {
+          "init": "Change the options",
+          "station_hosts": "Set a station's address"
+        }
+      },
+      "station_hosts": {
+        "title": "Set a station's address",
+        "description": "Home Assistant finds each HomeBase and standalone camera with a search on its own network. A station on another subnet or VLAN does not answer that search. Give such a station its address here, and Home Assistant searches that address instead.\n\nGive the station a fixed address on your router first (a DHCP reservation). A station that already has an address here shows it in brackets.",
+        "data": {
+          "station": "Station"
+        }
+      },
+      "station_host": {
+        "title": "Station address",
+        "description": "The IPv4 address of **{station}**, as your router shows it. Leave it empty to remove the address: Home Assistant then searches for the station on its own network again.\n\nSaving reloads the eufy account.",
+        "data": {
+          "host": "IPv4 address"
+        },
+        "data_description": {
+          "host": "Four numbers separated by dots. Host names and IPv6 addresses do not work."
+        }
       }
+    },
+    "error": {
+      "invalid_station_host": "That is not the IPv4 address of a device. Enter four numbers separated by dots, as your router shows them for the station; host names and IPv6 addresses do not work."
     }
   },
   "selector": {

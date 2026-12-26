@@ -16,7 +16,10 @@
   another site both routers must allow UDP hole punching: a symmetric NAT blocks it,
   and there is no relay. Checked with standalone cameras: a mains camera on another
   subnet behind a router and a battery camera at another site; a HomeBase off the LAN
-  is not tested.
+  is not tested. A station on another subnet or VLAN whose address is set under
+  **Configure → Set a station's address** ([usage.md](usage.md#station-addresses)) is
+  searched at that address and connects over the LAN instead, while routing carries UDP
+  32108 to it and its replies back.
 - **Home Assistant Container**: use `network_mode: host`. A bridge network does not
   see the LAN broadcast: its stations then connect through eufy's servers, slower and
   only while the internet is up.
