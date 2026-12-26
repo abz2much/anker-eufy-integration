@@ -236,11 +236,13 @@ async def test_a_renamed_key_moves_only_where_its_model_lists_the_new_key(
     seed_warm_cache: Callable[..., None],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """The T8215 lists neither package-check key, so the cleanup forgets its row; a T8214 ``view_mode`` row is not moved
+    """The T8203 keeps the old package-check key, so its row stays as is; the T8215 lists
+    neither key, so the cleanup forgets its row; a T8214 ``view_mode`` row is not moved
     (the view rename is the T8213's only) and is forgotten too, while the T8214 builds its
     own ``watch_view_mode`` select."""
     caplog.set_level(logging.INFO, logger=integration.__name__)
     entry, registry = await _set_up(hass, fake_cloud, fake_station, seed_warm_cache)
+    kept = _row(registry, entry, Platform.SWITCH, f"{T8203_SN}_{_OLD_PACKAGES}", "dual_parcels")
     retired = _row(registry, entry, Platform.SWITCH, f"{T8215_SN}_{_OLD_PACKAGES}", "s4_parcels")
     other_model = _row(registry, entry, Platform.SELECT, f"{T8214_SN}_view_mode", "e340_layout")
 
@@ -249,6 +251,9 @@ async def test_a_renamed_key_moves_only_where_its_model_lists_the_new_key(
     station = entry.runtime_data.coordinators[fake_station.serial].station
     assert station.has_setting(_NEW_PACKAGES, T8215_SN) is False
     assert station.has_setting("watch_view_mode", T8214_SN) is True
+    still = registry.async_get(kept.entity_id)
+    assert still is not None
+    assert still.unique_id == kept.unique_id
     assert registry.async_get(retired.entity_id) is None
     assert registry.async_get(other_model.entity_id) is None
     built = registry.async_get_entity_id(Platform.SELECT, DOMAIN, f"{T8214_SN}_watch_view_mode")
@@ -292,9 +297,9 @@ async def test_a_renamed_key_stays_while_the_device_still_lists_it(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A rename to a key the device lists is skipped while the device also lists the old
-    key: the T8203 lists both ``view_mode`` and the new package-check key."""
+    key: the T8203 lists both ``view_mode`` and the old package-check key."""
     caplog.set_level(logging.INFO, logger=integration.__name__)
-    monkeypatch.setattr(integration, "_RENAMED_SETTING_KEYS", (("view_mode", _NEW_PACKAGES, None),))
+    monkeypatch.setattr(integration, "_RENAMED_SETTING_KEYS", (("view_mode", _OLD_PACKAGES, None),))
     entry, registry = await _set_up(hass, fake_cloud, fake_station, seed_warm_cache)
     view = _row(registry, entry, Platform.SELECT, f"{T8203_SN}_view_mode", "dual_layout")
     events = async_capture_events(hass, er.EVENT_ENTITY_REGISTRY_UPDATED)
@@ -303,7 +308,7 @@ async def test_a_renamed_key_stays_while_the_device_still_lists_it(
 
     station = entry.runtime_data.coordinators[fake_station.serial].station
     assert station.has_setting("view_mode", T8203_SN) is True
-    assert station.has_setting(_NEW_PACKAGES, T8203_SN) is True
+    assert station.has_setting(_OLD_PACKAGES, T8203_SN) is True
     still = registry.async_get(view.entity_id)
     assert still is not None
     assert (still.id, still.unique_id) == (view.id, view.unique_id)
