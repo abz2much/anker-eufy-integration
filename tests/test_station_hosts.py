@@ -191,7 +191,7 @@ async def test_a_loaded_entry_without_a_station_opens_on_the_form(
     seed_warm_cache: Callable[..., None],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """No station to address (an account with only a station-less lock): no menu."""
+    """No station to address: no menu."""
     entry = await _set_up(hass, seed_warm_cache)
     with monkeypatch.context() as patch:
         patch.setattr(entry.runtime_data.eufy, "stations", {})
