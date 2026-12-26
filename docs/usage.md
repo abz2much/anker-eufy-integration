@@ -31,6 +31,30 @@ sit in eight collapsible sections.
 **Recording length** and **Sessions per HomeBase** apply at once. Any other change
 reloads the integration.
 
+While the integration is loaded with a HomeBase or standalone camera, **Configure**
+opens on a menu: **Change the options** shows the options above, and **Set a station's
+address** gives a station a fixed address ([below](#station-addresses)). Otherwise,
+**Configure** opens on the options.
+
+### Station addresses
+
+Home Assistant finds each HomeBase and standalone camera with a search on its own
+network. A station on another subnet or VLAN does not answer it and connects through
+eufy's servers ([network.md](network.md#lan)). With its address set, Home Assistant
+sends that search to the address instead, so the station connects over the LAN.
+
+- Choose the station, then enter its IPv4 address, as the router shows it. Give the
+  station a fixed address on the router first (a DHCP reservation).
+- Host names and IPv6 addresses are refused: the search goes to an IPv4 address as
+  entered.
+- An empty field removes the address.
+- A change reloads the integration.
+- An address of a station the account no longer has is passed on but unused, and dropped
+  at the next save of an address.
+- Routing between the networks must carry UDP 32108 to the station and the station's UDP
+  replies ([firewall](network.md#firewall)).
+- Not tested on hardware.
+
 ## Alarm panel
 
 - Arm Home, arm Away and disarm go to the HomeBase directly, over its P2P session; the

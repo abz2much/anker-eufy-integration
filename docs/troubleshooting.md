@@ -49,7 +49,8 @@ changed, `station_recordings.fetch_codec_changes` those a Save stored, and
 `events_received_by_product_line`: `eufy_security`, `eufy_care` for a baby camera,
 `eufy_pet` for a pet camera), whether the security mode in force sends each device's detections
 (`detection_delivery`), whether each camera gets a live stream and why (`live_support`:
-its grade, `verified`, `declared` or `unknown`, and the library's reason), options,
+its grade, `verified`, `declared` or `unknown`, and the library's reason), options (fixed
+station addresses only as their count),
 `models` (how the library knows each product code; see
 [devices.md](devices.md#other-models)) and `account_report`: every device eufy's lists
 name for the account, whether the integration serves it, its firmware, and whether
@@ -146,8 +147,9 @@ See [Local camera activity events](usage.md#local-camera-activity-events).
 ## A station is unavailable
 
 The log names it: `Station T8030***1234 did not come up (StationUnreachableError)`. A
-station on the LAN answers LAN discovery; one on another subnet or at another site is
-reached through eufy's servers, which needs a working eufy session (the station's
+station on the LAN answers LAN discovery, as does one on another subnet whose address is
+set ([usage.md](usage.md#station-addresses)); any other station on another subnet or at
+another site is reached through eufy's servers, which needs a working eufy session (the station's
 connection key comes from eufy) and outbound UDP 32100-32102 to eufy's servers; see
 [network.md](network.md#lan). The diagnostics' `connect_path` shows which path the last
 link took.

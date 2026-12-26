@@ -3,8 +3,8 @@
 Built only from the library's redacted views and figures (cache summary,
 ``as_redacted_dict()``, ``redact_serial``, ``SessionStats``, the account report); the
 account store, the entry's data and its title (the e-mail) are never read. Storage
-media serials and labels, format request ids and a ``LanPath`` other than its warnings
-are left out, and the payload goes through ``async_redact_data`` for device names.
+media serials and labels, format request ids, a ``LanPath`` other than its warnings and
+the fixed station addresses (counted) are left out, and the payload goes through ``async_redact_data`` for device names.
 The account report sends a few cloud requests on the held sessions, never a login, and
 the firmware checks one OTA request per HomeBase device on the same sessions.
 """
@@ -12,7 +12,7 @@ the firmware checks one OTA request per HomeBase device on the same sessions.
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any, Final
 
 from homeassistant.components.diagnostics import async_redact_data
@@ -27,6 +27,7 @@ from anker_eufy_security import (
 )
 
 from . import detections
+from .const import CONF_STATION_HOSTS
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -51,6 +52,15 @@ def _storage_figures(storage: StorageInfo | None) -> dict[str, Any] | None:
         if medium is not None:
             for key in _MEDIUM_OMITTED:
                 medium.pop(key, None)
+    return figures
+
+
+def _option_figures(options: Mapping[str, Any]) -> dict[str, Any]:
+    """The entry's options, the fixed station addresses as their count: each one pairs
+    a serial with an address."""
+    figures = dict(options)
+    if CONF_STATION_HOSTS in figures:
+        figures[CONF_STATION_HOSTS] = len(figures[CONF_STATION_HOSTS])
     return figures
 
 
@@ -301,7 +311,7 @@ async def async_get_config_entry_diagnostics(
                 if data.station_recordings is not None
                 else None
             ),
-            "options": dict(entry.options),
+            "options": _option_figures(entry.options),
             "account_report": account_report,
             "firmware_checks": firmware_checks,
         },
