@@ -332,6 +332,37 @@ async def test_supported_doorbell_receives_browser_audio_on_the_shared_live_view
         assert await anext(live)
 
 
+async def test_talk_unavailable_for_an_unknown_country_warns_once_with_the_fix(
+    hass: HomeAssistant,
+    hass_ws_client: WebSocketGenerator,
+    built_clients: list[EufySecurity],
+    seed_warm_cache: Callable[..., None],
+    fake_cloud: FakeCloud,
+    fake_station: FakeStation,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """eufy offers talkback on a T8210 only where it knows the account's country: with
+    none known, Talk is unavailable and one warning says which option to set."""
+    serial = "T8210P2000054321"
+    fake_cloud.client_country = "DE"
+    fake_cloud.country_regions = {"DE": "eu"}
+    fake_cloud.devices.append(camera_device(serial, channel=1, name="Doorbell"))
+    await set_up_warm(hass, seed_warm_cache)
+    client = await hass_ws_client(hass)
+    entity = entity_id_for(hass, "camera", serial, CAMERA_KEY)
+    _entry, station, _serial = get_camera_target(hass, entity)
+    station._login_country = None  # no login country: neither the option nor eufy's lookup
+    caplog.set_level(logging.WARNING, logger=talkback.__name__)
+    for msg_id in (1, 2):
+        await client.send_json({"id": msg_id, "type": f"{_API}/status", "entity_id": entity})
+        assert (await client.receive_json())["result"] == {"available": False}
+    warnings = [r.getMessage() for r in caplog.records if r.name == talkback.__name__]
+    assert len(warnings) == 1
+    assert entity in warnings[0]
+    assert "eufy sign-in country" in warnings[0]
+    assert serial not in warnings[0]
+
+
 async def test_push_to_talk_and_full_duplex_cameras_report_their_talk_mode(
     hass: HomeAssistant,
     hass_ws_client: WebSocketGenerator,

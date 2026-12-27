@@ -181,6 +181,9 @@ the card never wakes a camera for it. Live view opens only on a press and ends:
       camera of the same station is talking.
     - Talk also ends when the live view closes or reaches its time limit, when you switch cameras, or
       when you hide the dashboard. Talk requires control permission for the camera.
+    - On most models the eufy app offers talkback only where it knows the account's country. When
+      neither Home Assistant's country, the **eufy sign-in country** option nor eufy's own lookup gives
+      one, Talk is not shown, and the log says so once per camera. Set the country to bring it back.
   - Full screen: the button at the top right of the picture, idle or live (during live view also in the header
     menu). Where the browser lets the page go full screen, the picture fills the screen; where it does not (the
     Home Assistant app on an iPhone or iPad, a dashboard added to the Home Screen), it fills the app's window

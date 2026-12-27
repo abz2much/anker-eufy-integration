@@ -36,6 +36,7 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 _API = f"{DOMAIN}/talkback"
 _SESSIONS: HassKey[dict[str, _Session]] = HassKey(_API)
+_COUNTRY_WARNED: HassKey[set[str]] = HassKey(f"{_API}/country_warned")
 _MICROPHONE_IDLE_TIMEOUT = 4.0
 _READY_TIMEOUT = 6.0
 
@@ -113,6 +114,16 @@ def _target(hass: HomeAssistant, entity_id: str) -> _Target | None:
         return None
     evidence = station.talkback_support(serial)
     if evidence.support is Support.UNKNOWN:
+        talk = station.talkback(serial)
+        warned = hass.data.setdefault(_COUNTRY_WARNED, set())
+        if talk is not None and talk.offered is None and entity_id not in warned:
+            warned.add(entity_id)
+            _LOGGER.warning(
+                "Talk is unavailable on %s: eufy offers it on this model only where it "
+                "knows the account's country, and it is unknown. Set the eufy sign-in "
+                "country in the integration's options",
+                entity_id,
+            )
         return None
     descriptor = station.talkback(serial)
     manager = runtime.streaming(entry)
