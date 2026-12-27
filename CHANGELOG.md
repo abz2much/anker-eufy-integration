@@ -5,6 +5,13 @@ All notable changes to this project. The project follows
 release may change entities, options or actions. From 0.1.0 on, release-please writes the
 entries from the conventional commits.
 
+## [0.8.37](https://github.com/abz2much/anker-eufy-integration/compare/v0.8.36...v0.8.37) (2026-12-27)
+
+
+### Bug Fixes
+
+* require anker-eufy-security 0.3.1 ([#104](https://github.com/abz2much/anker-eufy-integration/issues/104)) ([b4e6766](https://github.com/abz2much/anker-eufy-integration/commit/b4e6766b24d45c54c875d1abe04144ad5b53e50c))
+
 ## [0.8.36](https://github.com/abz2much/anker-eufy-integration/compare/v0.8.35...v0.8.36) (2026-12-26)
 
 
