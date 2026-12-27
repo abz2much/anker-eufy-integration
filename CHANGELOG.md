@@ -5,6 +5,18 @@ All notable changes to this project. The project follows
 release may change entities, options or actions. From 0.1.0 on, release-please writes the
 entries from the conventional commits.
 
+## [0.8.39](https://github.com/abz2much/anker-eufy-integration/compare/v0.8.38...v0.8.39) (2026-12-27)
+
+
+### Features
+
+* say why Talk is missing when the account's country is unknown ([#108](https://github.com/abz2much/anker-eufy-integration/issues/108)) ([dd59b91](https://github.com/abz2much/anker-eufy-integration/commit/dd59b91535ac70644acfcfd81b510d8b44d31ada))
+
+
+### Bug Fixes
+
+* require anker-eufy-security 0.4.1 ([dd59b91](https://github.com/abz2much/anker-eufy-integration/commit/dd59b91535ac70644acfcfd81b510d8b44d31ada))
+
 ## [0.8.38](https://github.com/abz2much/anker-eufy-integration/compare/v0.8.37...v0.8.38) (2026-12-27)
 
 
